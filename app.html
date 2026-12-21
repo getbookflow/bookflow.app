@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>BookFlow</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  .top{position:sticky;top:0;z-index:20;display:flex;justify-content:space-between;align-items:center;background:var(--band);color:#fff;padding:calc(10px + env(safe-area-inset-top,0px)) 16px 10px}
+  .page{max-width:560px;width:100%;margin:0 auto;padding:16px 16px 96px;display:grid;gap:12px;align-content:start}
+  .tabs{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--surface);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0px)}
+  .tabs button{flex:1;min-height:60px;border:0;background:none;color:var(--ink-2);font:700 .8rem inherit}
+  .tabs button.on{color:var(--brand)}
+  .row-item{text-align:left;width:100%;padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink)}
+  .me{justify-self:end;background:var(--brand-soft)}
+</style>
+</head>
+<body>
+<header class="top">
+  <strong class="brand">BookFlow</strong>
+  <button class="ghost-btn" id="bell" hidden>🔔 <span id="count">0</span></button>
+</header>
+<main class="page">
+  <form id="auth" class="card">
+    <select id="role" aria-label="Type de compte">
+      <option value="client">Je suis un client</option>
+      <option value="company">Je suis une entreprise</option>
+    </select>
+    <input id="email" type="email" placeholder="Adresse e-mail" required>
+    <input id="pass" type="password" placeholder="Mot de passe (6 caractères minimum)" minlength="6" required>
+    <div id="extra" class="stack" hidden>
+      <input type="text" id="name" placeholder="Votre nom ou celui de l’entreprise">
+      <select id="sector" aria-label="Branche" hidden>
+        <option>Hôtel</option><option>Médecin</option><option>Barbier / coiffure</option><option>Aide sociale</option><option>Autre</option>
+      </select>
+      <label><input type="checkbox" id="ok"> J’accepte la <a href="privacy.html" target="_blank">politique de confidentialité</a></label>
+    </div>
+    <button class="btn" id="go">Se connecter</button>
+    <button type="button" class="link-btn" id="swap">Créer un compte</button>
+  </form>
+  <p class="msg" id="msg" role="status"></p>
+  <div id="view" class="stack"></div>
+</main>
+<nav class="tabs" id="tabs" hidden></nav>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+const sb = supabase.createClient("https://sdtjktonilnazzuynloy.supabase.co", "sb_publishable_nJVppgYq0gbgk0zjPc1Ixg_XaOQaopt");
+const $ = (id) => document.getElementById(id);
+let signup = false, user = null, company = null, unread = 0, channel = null;
+const isClient = () => user.user_metadata.role === "client";
+const say = (t) => { $("msg").textContent = t || ""; };
+function el(tag, text, cls) {
+  const e = document.createElement(tag);
+  e.textContent = text || ""; e.className = cls || "";
+  return e;
+}
+function button(text, fn, cls) {
+  const b = el("button", text, cls || "row-item");
+  b.type = "button"; b.onclick = fn; return b;
+}
+function refresh() {
+  $("extra").hidden = !signup;
+  $("sector").hidden = $("role").value !== "company";
+  $("go").textContent = signup ? "Créer mon compte" : "Se connecter";
+  $("swap").textContent = signup ? "J’ai déjà un compte" : "Créer un compte";
+}
+$("role").onchange = refresh;
+$("swap").onclick = () => { signup = !signup; refresh(); };
+
+$("auth").onsubmit = async (ev) => {
+  ev.preventDefault(); say("");
+  const email = $("email").value.trim(), password = $("pass").value;
+  if (signup && (!$("ok").checked || $("name").value.trim().length < 2)) return say("Entrez le nom et acceptez la politique de confidentialité.");
+  const n = $("name").value.trim();
+  const data = $("role").value === "client" ? { role: "client", full_name: n } : { company_name: n, sector: $("sector").value };
+  const r = signup
+    ? await sb.auth.signUp({ email, password, options: { data, emailRedirectTo: location.href } })
+    : await sb.auth.signInWithPassword({ email, password });
+  if (r.error) return say("Échec : " + r.error.message);
+  if (!r.data.session) return say("Confirmez votre e-mail, puis connectez-vous.");
+  start(r.data.session.user);
+};
+
+async function start(u) {
+  user = u; company = null;
+  if (!isClient()) {
+    const m = u.user_metadata;
+    let r = await sb.from("companies").select("id,name,sector").eq("owner_id", u.id).maybeSingle();
+    if (!r.error && !r.data) r = await sb.from("companies").insert({ owner_id: u.id, name: m.company_name || "Mon entreprise", sector: m.sector }).select().single();
+    if (r.error) return say("Erreur : " + r.error.message);
+    company = r.data;
+    if (!company.sector && m.sector) await sb.from("companies").update({ sector: m.sector }).eq("id", company.id);
+  }
+  $("auth").hidden = true; $("tabs").hidden = false; $("bell").hidden = false;
+  $("tabs").replaceChildren(
+    button(isClient() ? "🔍 Rechercher" : "📊 Tableau", isClient() ? search : () => location.href = "index.html", ""),
+    button("💬 Messages", inbox, ""),
+    button("👤 Profil", profile, ""));
+  channel = sb.channel("msg-" + u.id).on("postgres_changes", { event: "INSERT", schema: "public", table: "messages" }, (p) => {
+    if (p.new.from_company === isClient()) $("count").textContent = ++unread;
+  }).subscribe();
+  isClient() ? search() : inbox();
+}
+
+function show(tab, ...nodes) {
+  say("");
+  [...$("tabs").children].forEach((b, i) => b.classList.toggle("on", i === tab));
+  $("view").replaceChildren(...nodes);
+}
+
+function search() {
+  const input = el("input"); input.type = "text"; input.placeholder = "Nom ou branche de l’entreprise";
+  const list = el("div", "", "stack");
+  let last = 0;
+  const run = async () => {
+    const n = ++last;
+    const { data, error } = await sb.rpc("search_companies", { q: input.value.trim() });
+    if (n !== last) return;
+    if (error) return say("Recherche impossible : " + error.message);
+    list.replaceChildren(...data.map((c) => button(c.name + (c.sector ? " (" + c.sector + ")" : ""), () => openCompany(c))));
+    if (!data.length) list.textContent = "Aucune entreprise trouvée.";
+  };
+  input.oninput = run;
+  show(0, input, list); run();
+}
+
+async function openCompany(c) {
+  const nodes = [el("h2", c.name)];
+  if (c.plan === "Business" || c.plan === "Premium") {
+    nodes.push(button("💬 Envoyer un message", () => thread(c.id, user.id, c.name)),
+      button("📞 Appeler", () => location.href = "reserver.html?company=" + c.id));
+  }
+  nodes.push(button("🗓️ Mes rendez-vous chez eux", () => location.href = "reserver.html?company=" + c.id));
+  const { data, error } = await sb.rpc("get_public_company_services", { p_company_id: c.id });
+  if (error) return say("Services indisponibles.");
+  const form = el("form", "", "card");
+  const service = el("select"), when = el("input"), phone = el("input");
+  service.setAttribute("aria-label", "Service");
+  (data || []).forEach((s) => service.add(new Option(s.service_name + " (" + s.duration_minutes + " min)")));
+  when.type = "datetime-local"; when.setAttribute("aria-label", "Date et heure");
+  phone.type = "tel"; phone.placeholder = "Votre téléphone";
+  service.required = when.required = phone.required = true;
+  form.append(el("h3", "Prendre rendez-vous"), service, when, phone, el("button", "Confirmer ma réservation", "btn"));
+  form.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const date = new Date(when.value);
+    if (date <= new Date()) return say("Choisissez une date future.");
+    const send = form.lastChild; send.disabled = true;
+    const r = await sb.rpc("create_client_booking", { p_company_id: c.id, p_phone: phone.value, p_booking_date: date.toISOString(), p_description: "Service choisi : " + service.value });
+    send.disabled = false;
+    say(r.error ? "Réservation impossible (créneau peut-être déjà pris)." : "Réservation envoyée à l’entreprise.");
+  };
+  nodes.push(form);
+  show(0, ...nodes);
+}
+
+async function inbox() {
+  unread = 0; $("count").textContent = 0;
+  let q = sb.from("messages").select("*").order("created_at", { ascending: false });
+  q = isClient() ? q.eq("client_id", user.id) : q.eq("company_id", company.id);
+  const { data, error } = await q;
+  if (error) return say("Messages indisponibles : " + error.message);
+  const seen = new Set();
+  const rows = data.filter((m) => {
+    const k = m.company_id + m.client_id;
+    return !seen.has(k) && seen.add(k);
+  }).map((m) => {
+    const who = isClient() ? m.company_name : m.client_name;
+    return button(who + " : " + m.body, () => thread(m.company_id, m.client_id, who));
+  });
+  show(1, el("h2", "Messages"), ...(rows.length ? rows : [el("p", "Aucun message.")]));
+}
+$("bell").onclick = inbox;
+
+async function thread(companyId, clientId, title) {
+  const { data, error } = await sb.from("messages").select("*").eq("company_id", companyId).eq("client_id", clientId).order("created_at");
+  if (error) return say("Erreur : " + error.message);
+  const input = el("input"); input.type = "text"; input.maxLength = 1000; input.placeholder = "Votre message";
+  const send = button("Envoyer", async () => {
+    const body = input.value.trim();
+    if (!body) return;
+    send.disabled = true;
+    const first = data[0] || {};
+    const r = await sb.from("messages").insert({ company_id: companyId, client_id: clientId, body, from_company: !isClient(),
+      client_name: first.client_name || user.user_metadata.full_name || "Client",
+      company_name: first.company_name || (company ? company.name : title) });
+    send.disabled = false;
+    if (r.error) return say("Envoi refusé : " + r.error.message);
+    thread(companyId, clientId, title);
+  }, "btn");
+  show(1, el("h2", title), ...data.map((m) => el("p", m.body, "row-item" + (m.from_company !== isClient() ? " me" : ""))), input, send);
+}
+
+function profile() {
+  show(2, el("h2", user.user_metadata.full_name || (company && company.name) || user.email), el("p", user.email),
+    button("Se déconnecter", async () => { await sb.auth.signOut(); location.reload(); }, "btn ghost"));
+}
+
+sb.auth.getSession().then(({ data }) => { if (data.session) start(data.session.user); });
+</script>
+</body>
+</html>
