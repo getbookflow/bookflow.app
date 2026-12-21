@@ -96,6 +96,19 @@
     const active = bk.data.filter((b) => b.status !== "cancelled" && new Date(b.booking_date) > new Date())
       .sort((a, b) => new Date(a.booking_date) - new Date(b.booking_date));
     box.replaceChildren(el("h2", "Distribution des rendez-vous"));
+    const link = new URL("employe.html", window.location.href);
+    link.search = link.hash = "";
+    const copy = el("button", "Copier le lien pour mes employés", "btn ghost");
+    copy.type = "button";
+    copy.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(link.href);
+        copy.textContent = "Lien copié";
+      } catch (error) {
+        prompt("Copiez ce lien :", link.href);
+      }
+    };
+    box.append(el("p", "Espace employé : " + link.href, "sub"), copy);
     if (!active.length) box.append(el("p", "Aucun rendez-vous à venir.", "sub"));
 
     active.forEach((b) => {
