@@ -18,7 +18,7 @@
 <body>
 <header class="top">
   <strong class="brand">BookFlow</strong>
-  <button class="ghost-btn" id="bell" hidden>🔔 <span id="count">0</span></button>
+  <div class="settings"><button type="button" class="ghost-btn" id="theme" aria-label="Thème clair ou sombre">🌙</button><button class="ghost-btn" id="bell" hidden>🔔 <span id="count">0</span></button></div>
 </header>
 <main class="page">
   <form id="auth" class="card">
@@ -196,6 +196,19 @@ function profile() {
   show(2, el("h2", user.user_metadata.full_name || (company && company.name) || user.email), el("p", user.email),
     button("Se déconnecter", async () => { await sb.auth.signOut(); location.reload(); }, "btn ghost"));
 }
+
+function paintTheme(dark) {
+  document.body.classList.toggle("dark-theme", dark);
+  $("theme").textContent = dark ? "☀️" : "🌙";
+}
+let saved = null;
+try { saved = localStorage.getItem("bookflowTheme"); } catch (e) {}
+paintTheme(saved === "dark");
+$("theme").onclick = () => {
+  const dark = !document.body.classList.contains("dark-theme");
+  paintTheme(dark);
+  try { localStorage.setItem("bookflowTheme", dark ? "dark" : "light"); } catch (e) {}
+};
 
 sb.auth.getSession().then(({ data }) => { if (data.session) start(data.session.user); });
 </script>
