@@ -97,7 +97,7 @@ async function start(u) {
     button(isClient() ? "🔍 Rechercher" : "📊 Tableau", isClient() ? search : () => location.href = "index.html", ""),
     button("💬 Messages", inbox, ""),
     button("👤 Profil", profile, ""));
-  channel = sb.channel("msg-" + u.id).on("postgres_changes", { event: "INSERT", schema: "public", table: "messages" }, (p) => {
+  channel = sb.channel("msg-" + u.id).on("postgres_changes", { event: "INSERT", schema: "public", table: "bf_messages" }, (p) => {
     if (p.new.from_company === isClient()) $("count").textContent = ++unread;
   }).subscribe();
   isClient() ? search() : inbox();
@@ -157,7 +157,7 @@ async function openCompany(c) {
 
 async function inbox() {
   unread = 0; $("count").textContent = 0;
-  let q = sb.from("messages").select("*").order("created_at", { ascending: false });
+  let q = sb.from("bf_messages").select("*").order("created_at", { ascending: false });
   q = isClient() ? q.eq("client_id", user.id) : q.eq("company_id", company.id);
   const { data, error } = await q;
   if (error) return say("Messages indisponibles : " + error.message);
@@ -174,7 +174,7 @@ async function inbox() {
 $("bell").onclick = inbox;
 
 async function thread(companyId, clientId, title) {
-  const { data, error } = await sb.from("messages").select("*").eq("company_id", companyId).eq("client_id", clientId).order("created_at");
+  const { data, error } = await sb.from("bf_messages").select("*").eq("company_id", companyId).eq("client_id", clientId).order("created_at");
   if (error) return say("Erreur : " + error.message);
   const input = el("input"); input.type = "text"; input.maxLength = 1000; input.placeholder = "Votre message";
   const send = button("Envoyer", async () => {
@@ -182,7 +182,7 @@ async function thread(companyId, clientId, title) {
     if (!body) return;
     send.disabled = true;
     const first = data[0] || {};
-    const r = await sb.from("messages").insert({ company_id: companyId, client_id: clientId, body, from_company: !isClient(),
+    const r = await sb.from("bf_messages").insert({ company_id: companyId, client_id: clientId, body, from_company: !isClient(),
       client_name: first.client_name || user.user_metadata.full_name || "Client",
       company_name: first.company_name || (company ? company.name : title) });
     send.disabled = false;
