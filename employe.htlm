@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Espace employé | BookFlow</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="band"><div class="band-in"><div class="brand">BookFlow<i>.</i></div>
+  <div class="intro"><h1>Espace employé</h1></div></div></header>
+<main class="wrap">
+  <section class="card" id="auth">
+    <p class="sub">Utilisez l’e-mail que votre patron a mis sur votre profil. La première fois, créez votre compte.</p>
+    <form id="form">
+      <div class="field"><label for="email">Adresse e-mail</label><input type="email" id="email" required></div>
+      <div class="field"><label for="password">Mot de passe</label><input type="password" id="password" minlength="6" required></div>
+      <button type="submit" class="btn">Se connecter</button>
+      <button type="button" class="btn ghost" id="signup">Créer mon compte</button>
+    </form>
+  </section>
+  <p class="msg" id="msg" role="status"></p>
+  <div id="space" class="stack"></div>
+  <button type="button" class="btn ghost" id="logout" hidden>Se déconnecter</button>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+const db = supabase.createClient("https://sdtjktonilnazzuynloy.supabase.co",
+  "sb_publishable_nJVppgYq0gbgk0zjPc1Ixg_XaOQaopt");
+const $ = (id) => document.getElementById(id);
+const say = (text) => { $("msg").textContent = text; };
+function el(tag, text, cls) {
+  const e = document.createElement(tag);
+  if (text) e.textContent = text;
+  if (cls) e.className = cls;
+  return e;
+}
+function button(text, cls, action) {
+  const b = el("button", text, cls);
+  b.type = "button";
+  b.onclick = async () => { b.disabled = true; await action(); b.disabled = false; };
+  return b;
+}
+
+async function load() {
+  const { data } = await db.auth.getSession();
+  const logged = !!data.session;
+  $("auth").hidden = logged;
+  $("logout").hidden = !logged;
+  if (!logged) { $("space").replaceChildren(); return; }
+
+  const [p, j, m] = await Promise.all([db.rpc("my_profiles"), db.rpc("my_jobs"),
+    db.from("staff_messages").select("*").order("created_at")]);
+  const error = p.error || j.error || m.error;
+  if (error) return say("Erreur : " + error.message);
+  say(p.data.length ? "" : "Aucun profil pour cet e-mail. Demandez à votre patron de vérifier (forfait Premium requis).");
+
+  const sections = p.data.map((me) => {
+    const card = el("section", "", "card");
+    card.append(el("h2", me.employee_name + ", " + me.company_name), el("h3", "Mes rendez-vous"));
+    const jobs = j.data.filter((x) => x.company_id === me.company_id && x.employee_id === me.employee_id);
+    if (!jobs.length) card.append(el("p", "Aucun rendez-vous attribué.", "sub"));
+    jobs.forEach((job) => {
+      const row = el("div", "", "customer-card");
+      row.append(el("h4", new Date(job.booking_date).toLocaleString("fr-FR")),
+        el("p", (job.customer || "Client") + " : " + (job.description || "")),
+        el("p", job.response === "confirmed" ? "Confirmé" : job.response === "refused" ? "Refusé" : "À confirmer"));
+      [["Confirmer", "confirmed"], ["Refuser", "refused"]].forEach(([label, answer]) => {
+        row.append(button(label, "", async () => {
+          const r = await db.rpc("answer_job", { p_booking: job.booking_id, p_answer: answer });
+          if (r.error) return say("Erreur : " + r.error.message);
+          await load();
+        }));
+      });
+      card.append(row);
+    });
+
+    card.append(el("h3", "Messages avec le patron"));
+    m.data.filter((x) => x.company_id === me.company_id && x.employee_id === me.employee_id).slice(-20)
+      .forEach((x) => card.append(el("p", (x.sender === "boss" ? "Patron : " : "Moi : ") + x.body)));
+    const input = el("input");
+    input.type = "text";
+    input.maxLength = 1000;
+    input.setAttribute("aria-label", "Message au patron");
+    input.placeholder = "Message au patron";
+    card.append(input, button("Envoyer", "btn", async () => {
+      if (!input.value.trim()) return;
+      const r = await db.from("staff_messages").insert({ company_id: me.company_id,
+        employee_id: me.employee_id, sender: "employee", body: input.value.trim() });
+      if (r.error) return say("Erreur : " + r.error.message);
+      await load();
+    }));
+    return card;
+  });
+  $("space").replaceChildren(...sections);
+}
+
+$("form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const { error } = await db.auth.signInWithPassword({ email: $("email").value.trim(), password: $("password").value });
+  if (error) return say("Connexion impossible : " + error.message);
+  await load();
+});
+$("signup").onclick = async () => {
+  if (!$("form").reportValidity()) return;
+  const { error } = await db.auth.signUp({ email: $("email").value.trim(), password: $("password").value,
+    options: { data: { role: "client" }, emailRedirectTo: location.href } });
+  say(error ? "Erreur : " + error.message : "Compte créé. Confirmez votre e-mail, puis connectez-vous.");
+};
+$("logout").onclick = async () => { await db.auth.signOut(); say(""); await load(); };
+
+// Actualise toutes les 20 s, sauf pendant la saisie d’un message
+setInterval(() => { if (!document.activeElement.value) load(); }, 20000);
+load();
+</script>
+</body>
+</html>
+ 
