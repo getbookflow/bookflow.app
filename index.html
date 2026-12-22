@@ -161,7 +161,7 @@ async function start(u) {
   user = u; company = null;
   if (!isClient()) {
     const m = u.user_metadata;
-    let r = await sb.from("companies").select("id,name,sector,logo_url,open_time,close_time,open_days").eq("owner_id", u.id).maybeSingle();
+    let r = await sb.from("companies").select("id,name,sector,logo_url,open_time,close_time,open_days,bio").eq("owner_id", u.id).maybeSingle();
     if (!r.error && !r.data) r = await sb.from("companies").insert({ owner_id: u.id, name: m.company_name || "Mon entreprise", sector: m.sector }).select().single();
     if (r.error) return say("Erreur : " + r.error.message);
     company = r.data;
@@ -179,6 +179,7 @@ async function start(u) {
     const home = tab("home", "Accueil", search); home.style.order = -1; $("tabs").append(home);
     listenCalls();
     const a = await sb.from("bookflow_admins").select("user_id").eq("user_id", u.id).maybeSingle();
+    isAdmin = !!a.data;
     if (a.data) $("tabs").append(tab("shield", "Admin", adminView));
   }
   isClient() ? search() : dashboard();
@@ -239,6 +240,8 @@ function dayLabel(d) {
   const l = d.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
   return diff === 0 ? "Aujourd’hui · " + l : diff === 1 ? "Demain · " + l : l;
 }
+let isAdmin = false;
+async function logout() { await sb.auth.signOut(); location.reload(); }
 function back(fn) { return button("← Retour", () => fn(), "link-btn"); }
 function picker(text) {
   const wrap = el("label", "", "picker"), input = el("input"), name = el("span", text), prev = new Image();
@@ -267,7 +270,9 @@ async function dashboard() {
     mine("bookings").order("booking_date"),
     mine("customers"), mine("company_services"), mine("subscriptions").maybeSingle()]);
   const failed = [b, c, sv, sub].find((r) => r.error);
-  if (failed) { show(0); return say("Chargement impossible : " + failed.error.message); }
+  const sOk = sub.data && sub.data.status === "active" && (!sub.data.expires_at || new Date(sub.data.expires_at) > new Date());
+  if (failed && (sOk || isAdmin)) { show(0); return say("Chargement impossible : " + failed.error.message); }
+  [b, c, sv].forEach((r) => { r.data = r.data || []; });
 
   const plan = sub.data;
   const active = plan && plan.status === "active" && (!plan.expires_at || new Date(plan.expires_at) > new Date());
@@ -387,6 +392,13 @@ async function dashboard() {
   const open = (p) => () => { p.open = true; p.scrollIntoView({ behavior: "smooth" }); };
   const quick = el("div", "", "quick");
   quick.append(button("📅\nRendez-vous", open(pNew), ""), button("➕\nService", open(pSv), ""), button("🕘\nHoraires", open(pHours), ""), button("📣\nPublicité", profile, ""));
+  const locked = !active && !isAdmin;
+  $("tabs").hidden = locked;
+  if (locked) {
+    pSub.open = true;
+    return show(0, el("h2", "Activez votre abonnement"), el("p", "Choisissez un forfait et envoyez votre paiement pour accéder à BookFlow.", "sub"), pSub,
+      button("J’ai payé : actualiser", () => dashboard(), "btn ghost"), button("Se déconnecter", logout, "link-btn"));
+  }
   show(0, el("h2", "Tableau de bord"), el("p", company.name + (company.sector ? " · " + company.sector : ""), "sub"), badge, quick, stats, pBk, pNew, pSv, pHours, ...(biz ? [pStats] : []), ...(tier === "Premium" ? [pRep] : []), pSub);
 }
 
@@ -427,16 +439,25 @@ function search() {
 }
 
 async function openCompany(c) {
+  const [pr, fd] = await Promise.all([sb.rpc("get_company_profile", { cid: c.id }), sb.rpc("get_company_ads", { cid: c.id })]);
+  const p = (pr.data && pr.data[0]) || {};
   const head = el("div", "", "company-head"), t = el("div");
   t.append(el("h2", c.name), el("p", c.sector || "", "sub"));
-  head.append(avatar(c, true), t);
-  if (!isClient()) return show(3, back(search), head, el("p", "Aperçu : voici ce que voient vos clients."));
-  const nodes = [back(search), head];
-  if (c.plan === "Business" || c.plan === "Premium") {
-    nodes.push(button("💬 Envoyer un message", () => thread(c.id, user.id, c.name)),
-      button("📞 Appeler", () => callCompany(c)));
-  }
-  nodes.push(myBookings(c));
+  head.append(avatar({ name: c.name, logo_url: p.logo_url || c.logo_url }, true), t);
+  const bio = el("p", p.bio || "Cette entreprise n’a pas encore ajouté de présentation.", p.bio ? "" : "sub");
+  const posts = ((fd.data) || []).map((x) => {
+    const d = el("div", "", "row-item");
+    if (x.image_url) { const i = new Image(); i.src = x.image_url; i.alt = ""; i.className = "ad-img"; d.append(i); }
+    d.append(el("p", x.body), el("small", new Date(x.created_at).toLocaleDateString("fr-FR", { day: "numeric", month: "long" })));
+    return d;
+  });
+  const feedNodes = [el("h3", "Actualités"), ...(posts.length ? posts : [el("p", "Aucune actualité pour le moment.", "sub")])];
+  if (!isClient()) return show(3, back(search), head, bio, ...feedNodes);
+  const biz = c.plan === "Business" || c.plan === "Premium";
+  const quick = el("div", "", "quick");
+  quick.append(button("📅\nRendez-vous", () => { form.hidden = !form.hidden; if (!form.hidden) form.scrollIntoView({ behavior: "smooth" }); }, ""));
+  if (biz) quick.append(button("💬\nMessage", () => thread(c.id, user.id, c.name), ""), button("📞\nAppeler", () => callCompany(c), ""));
+  const nodes = [back(search), head, bio, quick];
   const { data, error } = await sb.rpc("get_public_company_services", { p_company_id: c.id });
   if (error) return say("Services indisponibles.");
   const form = el("form", "", "card");
@@ -479,7 +500,8 @@ async function openCompany(c) {
     say(r.error ? "Ce créneau vient d’être pris. Choisissez-en un autre." : "✅ Rendez-vous réservé le " + chosen.toLocaleString("fr-FR", { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }));
     if (!r.error) loadSlots();
   };
-  nodes.push(form);
+  form.hidden = true;
+  nodes.push(form, ...feedNodes, myBookings(c));
   show(0, ...nodes);
 }
 
@@ -567,8 +589,16 @@ async function profile() {
       d.append(el("p", x.body), button("Supprimer", async () => { await sb.from("bf_ads").delete().eq("id", x.id); profile(); }, "link-btn"));
       return d;
     });
+    const bio = el("textarea"); bio.maxLength = 300; bio.placeholder = "Présentez votre entreprise (300 caractères)"; bio.value = company.bio || "";
+    const bf = el("form"); bf.append(bio, el("button", "Enregistrer", "btn"));
+    bf.onsubmit = async (ev) => {
+      ev.preventDefault();
+      const r = await sb.from("companies").update({ bio: bio.value.trim() }).eq("id", company.id);
+      if (r.error) return say("Erreur : " + r.error.message);
+      company.bio = bio.value.trim(); say("Présentation enregistrée.");
+    };
     nodes.unshift(avatar(company, true));
-    nodes.push(panel("Photo de profil", false, pk.wrap), panel("Mes publicités (" + rows.length + (max < 99 ? "/" + max : "") + ")", true, ...rows, form));
+    nodes.push(panel("Photo de profil", false, pk.wrap), panel("Présentation de l’entreprise", false, bf), panel("Mes publicités (" + rows.length + (max < 99 ? "/" + max : "") + ")", true, ...rows, form));
   }
   nodes.push(button("Se déconnecter", async () => { await sb.auth.signOut(); location.reload(); }, "btn ghost"));
   show(2, ...nodes);
