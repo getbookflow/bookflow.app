@@ -84,6 +84,21 @@
   .slot:disabled{opacity:.35;text-decoration:line-through}
   .method{display:grid;gap:4px;text-align:left}
   .method small{color:var(--ink-2)}
+  .lock{width:54px;height:54px;border-radius:50%;border:3px solid #E5484D;display:grid;place-items:center;font-size:1.4rem}
+  .step{font-size:.85rem;color:var(--ink-2);font-weight:700}
+  .enc{justify-self:end;color:var(--ink-2);font-weight:600}
+  .method.big{display:flex;align-items:center;justify-content:space-between;width:100%;padding:20px;border:2px solid var(--line);border-radius:14px;background:var(--surface);color:var(--ink);font-weight:700;font-size:1.02rem;text-align:left}
+  .method.big div{display:grid;gap:10px}.method.big b{font-size:1.6rem;color:var(--ink-2)}
+  .logos{display:flex;gap:8px}
+  .logo{display:inline-grid;place-items:center;min-width:46px;height:30px;padding:0 8px;border:1px solid var(--line);border-radius:6px;background:#fff;font-weight:800;font-size:.72rem;font-style:italic;color:#1a1f71;position:relative}
+  .logo.mc i{position:absolute;top:6px;width:18px;height:18px;border-radius:50%;background:#EB001B;left:7px}
+  .logo.mc i+i{background:#F79E1B;opacity:.9;left:19px}
+  .logo.amex{background:#2E77BC;color:#fff;font-style:normal}
+  .cardframe{padding:18px;border:2px dashed var(--line);border-radius:12px;color:var(--ink-2);font-weight:600}
+  .summary{display:flex;justify-content:space-between;align-items:center;padding:16px;border-radius:12px;background:var(--paper);border:1px solid var(--line)}
+  .summary small{display:block;color:var(--ink-2)}
+  .consent{display:flex;gap:12px;align-items:center;font-weight:700}
+  .consent input{width:22px;height:22px}
   .me{justify-self:end;background:var(--brand-soft)}
 </style>
 </head>
@@ -261,6 +276,58 @@ function adMedia(x) {
   if (x.image_url) { const i = new Image(); i.src = x.image_url; i.alt = ""; i.className = "ad-img"; return i; }
   return null;
 }
+function logos() {
+  const row = el("div", "", "logos"), mc = el("span", "", "logo mc");
+  mc.append(el("i"), el("i"));
+  row.append(el("span", "VISA", "logo"), mc, el("span", "AMEX", "logo amex"));
+  return row;
+}
+function transferScreen(n, v, backFn) {
+  const motif = "BOOKFLOW " + String(company.id).slice(0, 8).toUpperCase();
+  const payer = field("text", "Nom du titulaire du compte qui paie"), phone = field("tel", "Votre téléphone"), ref = field("text", "Référence du virement");
+  const f = el("form"); f.append(payer, phone, ref, el("button", "J’ai fait le virement : envoyer ma demande", "btn"));
+  f.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const r = await sb.from("payment_requests").insert({ company_id: company.id, customer_name: payer.value, customer_phone: phone.value, payment_reference: ref.value, plan: n, amount: v + " USD", status: "pending" });
+    if (r.error) return say("Erreur : " + r.error.message);
+    f.reset(); say("Demande envoyée. Votre paiement sera vérifié.");
+  };
+  const box = el("div", "", "row-item");
+  box.append(el("p", "Banque : " + BANK.banque), el("p", "Titulaire : " + BANK.titulaire), el("p", "IBAN : " + BANK.iban), el("p", "BIC / SWIFT : " + BANK.bic),
+    el("p", "Montant : " + v + " USD (forfait " + n + ")"), el("p", "Motif à indiquer : " + motif));
+  show(0, button("‹ Changer de mode de paiement", backFn, "link-btn"), el("h2", "Virement bancaire"), box, f);
+}
+function payFlow(n, v) {
+  const out = () => { wanted = null; dashboard(); };
+  const methods = () => {
+    const card = button("", () => cardStep(), "method big"), t = el("div");
+    t.append(el("span", "Carte de crédit ou de débit"), logos());
+    card.append(t, el("b", "›"));
+    const nodes = [el("div", "🔒", "lock"), el("p", "Étape 2 sur 3", "step"), el("h2", "Choisissez comment payer"),
+      el("p", "Votre paiement est sécurisé et vous pouvez modifier votre mode de paiement à tout moment."),
+      el("strong", "Sécurité et tranquillité d’esprit."), el("small", "Chiffré de bout en bout 🔒", "enc"), card];
+    if (BANK.iban) { const b = button("", () => transferScreen(n, v, methods), "method big"); b.append(el("span", "Virement bancaire"), el("b", "›")); nodes.push(b); }
+    nodes.push(button("← Changer de forfait", out, "link-btn"), button("Se déconnecter", logout, "link-btn"));
+    show(0, ...nodes);
+  };
+  const cardStep = () => {
+    const ok = el("input"); ok.type = "checkbox";
+    const lab = el("label", "", "consent"); lab.append(ok, el("span", "J’accepte."));
+    const go = el("button", "Commencer l’abonnement", "btn"); go.type = "button"; go.disabled = true;
+    ok.onchange = () => { go.disabled = !ok.checked; };
+    go.onclick = () => {
+      const link = CHECKOUT[n];
+      if (!link) return say("Le paiement par carte sera bientôt disponible.");
+      location.href = link + (link.includes("?") ? "&" : "?") + "company_id=" + encodeURIComponent(company.id);
+    };
+    const frame = el("div", "🔒 Le formulaire de carte sécurisé (numéro, date d’expiration, cryptogramme) s’affichera ici dès que le service de paiement sera relié.", "cardframe");
+    const sum = el("div", "", "summary"), l = el("div");
+    l.append(el("strong", v + " USD / mois"), el("small", n)); sum.append(l, button("Changer", out, "link-btn"));
+    const terms = el("p", "En cochant la case ci-dessous, vous acceptez notre Déclaration de confidentialité et vous reconnaissez avoir plus de 18 ans. BookFlow renouvelle automatiquement votre abonnement et prélève les frais correspondants (actuellement " + v + " USD/mois) via le mode de paiement choisi, sauf résiliation de votre part. Vous pouvez annuler à tout moment en écrivant à l’assistance.", "sub");
+    show(0, button("‹ Changer de mode de paiement", methods, "link-btn"), el("p", "Étape 3 sur 3", "step"), el("h2", "Configurez votre carte de paiement"), logos(), frame, sum, terms, lab, go);
+  };
+  methods();
+}
 function back(fn) { return button("← Retour", () => fn(), "link-btn"); }
 function picker(text, accept) {
   const wrap = el("label", "", "picker"), input = el("input"), name = el("span", text), prev = new Image();
@@ -430,9 +497,7 @@ async function dashboard() {
   const pSched = panel("Emplois du temps de l’équipe", false, planning.length ? table(["Employé", "Date", "Heure", "Client"], planning) : el("p", "Aucun rendez-vous à venir."));
   const pBk = panel("Rendez-vous à venir (" + bookings.length + ")", !!active, ...(bookings.length ? agenda : [el("p", "Aucun rendez-vous à venir.")]));
   const pSv = panel("Mes services (" + sv.data.length + ")", false, ...sv.data.map((x) => el("p", x.name + " : " + x.price + " (" + x.duration_minutes + " min)")), add);
-  const pSub = panel("Mon abonnement", !active, planCards((n, p) => { choice.value = n + "|" + p; showBank(); say("Forfait " + n + " choisi."); }),
-    el("h3", "Choisissez comment payer"), el("p", "Paiement sécurisé. Vous pouvez changer de moyen de paiement à tout moment.", "sub"), choice, cardBtn,
-    ...(BANK.iban ? [panel("Autre moyen : virement bancaire", false, pay)] : []));
+  const pSub = panel("Mon abonnement", !active, planCards((n, p) => payFlow(n, p)));
   const cn = field("text", "Nom du client"), cp = field("tel", "Téléphone"), cd = field("date", "Date"), ct = field("time", "Heure");
   const ssel = el("select"); ssel.setAttribute("aria-label", "Service");
   sv.data.forEach((x, i) => ssel.add(new Option(x.name + " (" + x.duration_minutes + " min)", i)));
@@ -475,6 +540,8 @@ async function dashboard() {
   const locked = !active && !isAdmin;
   $("tabs").hidden = locked;
   if (locked) {
+    const wp = PLANS.find((x) => x[0] === wanted);
+    if (wp) return payFlow(wp[0], wp[1]);
     pSub.open = true;
     return show(0, el("h2", "Activez votre abonnement"), el("p", "Choisissez un forfait et envoyez votre paiement pour accéder à BookFlow.", "sub"), pSub,
       button("J’ai payé : actualiser", () => dashboard(), "btn ghost"), button("Se déconnecter", logout, "link-btn"));
