@@ -194,7 +194,7 @@ function show(tab, ...nodes) {
 const PLANS = [
   ["Starter", 9, ["Réservation en ligne par vos clients, 24h/24", "Créneaux libres automatiques selon vos horaires", "Ajout de rendez-vous à la main", "Services et tableau de bord par date", "Photo de profil et 1 publicité par mois"]],
   ["Business", 19, ["Tout Starter", "Messages avec les clients", "Appels vocaux", "Statistiques et historique", "1 publicité par mois"]],
-  ["Premium", 39, ["Tout Business", "Publicités illimitées", "Mise en avant ⭐ sur l’accueil", "Rapport mensuel détaillé", "Vidéo publicitaire (bientôt)", "Assistance prioritaire"]],
+  ["Premium", 39, ["Tout Business", "Publicités illimitées", "Mise en avant ⭐ sur l’accueil", "Rapport mensuel détaillé", "Courte vidéo publicitaire (15 Mo)", "Assistance prioritaire"]],
   ["Équipe", 59, ["Tout Premium", "Plusieurs employés", "Le patron répartit les rendez-vous", "Emplois du temps de l’équipe", "Demander un autre horaire au client"]]];
 let wanted = null;
 function planCards(pick) {
@@ -245,12 +245,22 @@ let isAdmin = false;
 const isBiz = (p) => ["Business", "Premium", "Équipe"].includes(p);
 const isPrem = (p) => p === "Premium" || p === "Équipe";
 async function logout() { await sb.auth.signOut(); location.reload(); }
+function adMedia(x) {
+  if (x.video_url) {
+    const v = document.createElement("video");
+    v.src = x.video_url; v.controls = true; v.playsInline = true; v.preload = "metadata"; v.className = "ad-img";
+    v.onclick = (e) => e.stopPropagation();
+    return v;
+  }
+  if (x.image_url) { const i = new Image(); i.src = x.image_url; i.alt = ""; i.className = "ad-img"; return i; }
+  return null;
+}
 function back(fn) { return button("← Retour", () => fn(), "link-btn"); }
-function picker(text) {
+function picker(text, accept) {
   const wrap = el("label", "", "picker"), input = el("input"), name = el("span", text), prev = new Image();
-  input.type = "file"; input.accept = "image/*"; input.hidden = true; prev.hidden = true; prev.alt = "";
-  input.onchange = () => { const f = input.files[0]; name.textContent = f ? f.name : text; prev.hidden = !f; if (f) prev.src = URL.createObjectURL(f); };
-  wrap.append(prev, el("strong", "📷"), name, input);
+  input.type = "file"; input.accept = accept || "image/*"; input.hidden = true; prev.hidden = true; prev.alt = "";
+  input.onchange = () => { const f = input.files[0]; name.textContent = f ? f.name : text; const img = f && f.type.startsWith("image/"); prev.hidden = !img; if (img) prev.src = URL.createObjectURL(f); };
+  wrap.append(prev, el("strong", accept ? "🎬" : "📷"), name, input);
   return { wrap, input };
 }
 
@@ -477,7 +487,7 @@ function search() {
   };
   input.oninput = run;
   sb.rpc("list_ads").then(({ data }) => (data || []).forEach((x) => {
-    const d = el("div", "", "ad"); if (x.image_url) { const i = new Image(); i.src = x.image_url; i.alt = ""; i.className = "ad-img"; d.append(i); }
+    const d = el("div", "", "ad"); { const m = adMedia(x); if (m) d.append(m); }
     d.append(el("strong", x.company_name), el("p", x.body), el("small", "Voir l’entreprise →"));
     d.onclick = () => openCompany({ id: x.company_id, name: x.company_name, plan: x.plan, sector: x.sector, logo_url: x.logo_url });
     ads.append(d);
@@ -494,7 +504,7 @@ async function openCompany(c) {
   const bio = el("p", p.bio || "Cette entreprise n’a pas encore ajouté de présentation.", p.bio ? "" : "sub");
   const posts = ((fd.data) || []).map((x) => {
     const d = el("div", "", "row-item");
-    if (x.image_url) { const i = new Image(); i.src = x.image_url; i.alt = ""; i.className = "ad-img"; d.append(i); }
+    { const m = adMedia(x); if (m) d.append(m); }
     d.append(el("p", x.body), el("small", new Date(x.created_at).toLocaleDateString("fr-FR", { day: "numeric", month: "long" })));
     return d;
   });
@@ -614,7 +624,8 @@ async function profile() {
     const used = (mine.data || []).filter((x) => new Date(x.created_at) >= first).length;
     const text = el("input"); text.type = "text"; text.maxLength = 140; text.placeholder = "Votre publicité (140 caractères)"; text.required = true;
     const pk2 = picker("Ajouter une photo (facultatif)"), pic = pk2.input;
-    const form = el("form"); form.append(text, pk2.wrap, el("button", "Publier", "btn"));
+    const premium = ok && isPrem(sub.data.plan), pv = picker("Ajouter une courte vidéo (15 Mo maximum)", "video/*");
+    const form = el("form"); form.append(text, pk2.wrap, ...(premium ? [pv.wrap] : []), el("button", "Publier", "btn"));
     form.onsubmit = async (ev) => {
       ev.preventDefault();
       try {
@@ -628,14 +639,22 @@ async function profile() {
           if (up.error) throw up.error;
           image_url = sb.storage.from("bf-media").getPublicUrl(path).data.publicUrl;
         }
-        const r = await sb.from("bf_ads").insert({ company_id: company.id, body: text.value.trim(), image_url });
+        const vf = pv.input.files[0]; let video_url = null;
+        if (premium && vf) {
+          if (vf.size > 15e6) throw new Error("Vidéo trop lourde (15 Mo maximum).");
+          const vp = user.id + "/vid-" + Date.now();
+          const vu = await sb.storage.from("bf-media").upload(vp, vf, { contentType: vf.type });
+          if (vu.error) throw vu.error;
+          video_url = sb.storage.from("bf-media").getPublicUrl(vp).data.publicUrl;
+        }
+        const r = await sb.from("bf_ads").insert({ company_id: company.id, body: text.value.trim(), image_url, video_url });
         if (r.error) throw r.error;
         profile();
       } catch (e) { say("Publication refusée : " + e.message); }
     };
     const rows = ((mine.data) || []).filter((x) => !x.ended).map((x) => {
       const d = el("div", "", "row-item");
-      if (x.image_url) { const i = new Image(); i.src = x.image_url; i.alt = ""; i.className = "ad-img"; d.append(i); }
+      { const m = adMedia(x); if (m) d.append(m); }
       d.append(el("p", x.body), button("Supprimer", async () => { await sb.from("bf_ads").update({ ended: true }).eq("id", x.id); profile(); }, "link-btn"));
       return d;
     });
@@ -723,7 +742,21 @@ const ice = (pc) => new Promise((ok) => {
 const send = (ch, event, payload) => Promise.resolve(ch.send({ type: "broadcast", event, payload: payload || {} })).catch(() => {});
 const hang = () => button("Raccrocher", () => endCall("Appel terminé.", true), "btn");
 function ui(text, buttons) { $("callUI").replaceChildren(el("strong", text), ...buttons); $("callUI").hidden = false; }
-function hideCall() { $("callUI").hidden = true; }
+let ringTimer = null, actx = null;
+const unlockAudio = () => { try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); actx.resume(); } catch (e) {} };
+["click", "touchstart", "keydown"].forEach((n) => document.addEventListener(n, unlockAudio, { once: true }));
+function beep(f, at, dur) {
+  const o = actx.createOscillator(), g = actx.createGain(), t = actx.currentTime + at;
+  o.frequency.value = f; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.3, t + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g); g.connect(actx.destination); o.start(t); o.stop(t + dur + 0.05);
+}
+function startRing() {
+  stopRing(); unlockAudio(); if (!actx) return;
+  const burst = () => { beep(740, 0, 0.35); beep(988, 0.4, 0.35); if (navigator.vibrate) navigator.vibrate([400, 200, 400]); };
+  burst(); ringTimer = setInterval(burst, 1800);
+}
+function stopRing() { clearInterval(ringTimer); ringTimer = null; if (navigator.vibrate) navigator.vibrate(0); }
+function hideCall() { stopRing(); $("callUI").hidden = true; }
 
 async function media(pc) {
   const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -783,14 +816,13 @@ async function reply(id, event) {
 function onRing(p) {
   if (!p || !p.offer) return;
   if (call || ringing) return reply(p.callId, "busy").catch(() => {});
-  ringing = p;
-  if (navigator.vibrate) navigator.vibrate([400, 200, 400]);
+  ringing = p; startRing();
   ui("📞 Appel de " + (p.name || "un client"), [
     button("Répondre", () => answer(p), "btn"),
     button("Refuser", () => { ringing = null; hideCall(); reply(p.callId, "declined").catch(() => {}); }, "btn ghost")]);
 }
 async function answer(p) {
-  ringing = null;
+  ringing = null; stopRing();
   const pc = new RTCPeerConnection({ iceServers: ICE });
   let stream = null;
   try {
