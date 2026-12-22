@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>BookFlow</title>
 <meta name="theme-color" content="#0F1E3D">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 <style>
   .top{position:sticky;top:0;z-index:20;display:flex;justify-content:space-between;align-items:center;background:var(--band);color:#fff;padding:calc(10px + env(safe-area-inset-top,0px)) 16px 10px}
@@ -14,15 +16,26 @@
   .tabs button.on{color:var(--brand)}
   .row-item{text-align:left;width:100%;padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink)}
   #callUI{position:fixed;top:64px;left:12px;right:12px;z-index:50;display:grid;gap:10px;padding:16px;border-radius:14px;background:var(--band);color:#fff}
+  .page{max-width:720px}
+  .top .brand i{color:#7FA2FF;font-style:normal}
+  .hero{background:linear-gradient(160deg,var(--band),#1d3f9e);color:#fff;border-radius:20px;padding:30px 22px}
+  .hero h1{font-size:clamp(1.7rem,7vw,2.4rem);line-height:1.12;letter-spacing:-.02em;font-weight:800}
+  .hero p{margin-top:10px;color:#C4D0EA}
+  .card,.row-item{box-shadow:0 10px 28px -20px rgba(15,30,61,.5)}
+  .tabs{box-shadow:0 -8px 20px -14px rgba(15,30,61,.35)}
+  .tabs button{white-space:pre-line;line-height:1.25;font-size:.72rem}
+  .tabs button::first-line{font-size:1.35rem}
+  details>summary{font-weight:800;cursor:pointer;min-height:44px;display:flex;align-items:center}
   .me{justify-self:end;background:var(--brand-soft)}
 </style>
 </head>
 <body>
 <header class="top">
-  <strong class="brand">BookFlow</strong>
+  <strong class="brand">BookFlow<i>.</i></strong>
   <div class="settings"><button type="button" class="ghost-btn" id="theme" aria-label="Thème clair ou sombre">🌙</button><button class="ghost-btn" id="bell" hidden>🔔 <span id="count">0</span></button></div>
 </header>
 <main class="page">
+  <section id="hero" class="hero"><h1>Gérez vos rendez-vous, simplement.</h1><p>Clients et entreprises au même endroit : recherche, réservation, messages et appels.</p></section>
   <form id="auth" class="card">
     <select id="role" aria-label="Type de compte">
       <option value="client">Je suis un client</option>
@@ -41,6 +54,7 @@
     <button type="button" class="link-btn" id="swap">Créer un compte</button>
   </form>
   <p class="msg" id="msg" role="status"></p>
+  <section id="pricing" class="stack"><h2>Nos abonnements</h2><p class="sub">Choisissez le forfait de votre entreprise. Le paiement se fait après la création du compte.</p></section>
   <div id="view" class="stack"></div>
 </main>
 <div id="callUI" hidden role="alertdialog"></div>
@@ -96,18 +110,18 @@ async function start(u) {
     company = r.data;
     if (!company.sector && m.sector) await sb.from("companies").update({ sector: m.sector }).eq("id", company.id);
   }
-  $("auth").hidden = true; $("tabs").hidden = false; $("bell").hidden = false;
+  $("auth").hidden = $("hero").hidden = $("pricing").hidden = true; $("tabs").hidden = false; $("bell").hidden = false;
   $("tabs").replaceChildren(
-    button(isClient() ? "🔍 Rechercher" : "🏠 Accueil", isClient() ? search : dashboard, ""),
-    button("💬 Messages", inbox, ""),
-    button("👤 Profil", profile, ""));
+    button(isClient() ? "🔍\nRechercher" : "📊\nTableau", isClient() ? search : dashboard, ""),
+    button("💬\nMessages", inbox, ""),
+    button("👤\nProfil", profile, ""));
   channel = sb.channel("msg-" + u.id).on("postgres_changes", { event: "INSERT", schema: "public", table: "bf_messages" }, (p) => {
     if (p.new.from_company === isClient()) $("count").textContent = ++unread;
   }).subscribe();
   if (company) {
     listenCalls();
     const a = await sb.from("bookflow_admins").select("user_id").eq("user_id", u.id).maybeSingle();
-    if (a.data) $("tabs").append(button("🛡️ Admin", adminView, ""));
+    if (a.data) $("tabs").append(button("🛡️\nAdmin", adminView, ""));
   }
   isClient() ? search() : dashboard();
 }
@@ -117,6 +131,28 @@ function show(tab, ...nodes) {
   [...$("tabs").children].forEach((b, i) => b.classList.toggle("on", i === tab));
   $("view").replaceChildren(...nodes);
 }
+
+const PLANS = [
+  ["Starter", 9, ["Réservations en ligne", "Gestion des services", "Tableau de bord simple"]],
+  ["Business", 19, ["Tout Starter", "Messages avec les clients", "Appels vocaux"]],
+  ["Premium", 39, ["Tout Business", "Publicité et vidéo (bientôt)", "Assistance prioritaire"]]];
+let wanted = null;
+function planCards(pick) {
+  const grid = el("div", "", "plans");
+  PLANS.forEach(([n, p, feats]) => {
+    const hot = n === "Business", a = el("article", "", "plan" + (hot ? " featured" : "")), ul = el("ul");
+    feats.forEach((f) => ul.append(el("li", f)));
+    if (hot) a.append(el("span", "POPULAIRE", "popular"));
+    a.append(el("h3", n), el("p", p + " USD / mois", "price"), ul, button("Choisir " + n, () => pick(n, p), hot ? "btn" : "btn ghost"));
+    grid.append(a);
+  });
+  return grid;
+}
+$("pricing").append(planCards((n) => {
+  wanted = n; signup = true; $("role").value = "company"; refresh();
+  say("Forfait " + n + " choisi. Créez votre compte entreprise pour continuer.");
+  $("auth").scrollIntoView({ behavior: "smooth" });
+}));
 
 function field(type, label) {
   const i = el("input"); i.type = type; i.placeholder = label;
@@ -169,6 +205,7 @@ async function dashboard() {
 
   const choice = el("select"); choice.setAttribute("aria-label", "Forfait");
   [["Starter", 9], ["Business", 19], ["Premium", 39]].forEach(([n, v]) => choice.add(new Option(n + ", " + v + " USD par mois", n + "|" + v)));
+  if (wanted) choice.value = wanted + "|" + PLANS.find((x) => x[0] === wanted)[1];
   const payer = field("text", "Votre nom"), phone = field("tel", "Votre numéro MVola"), ref = field("text", "Référence du transfert");
   const pay = el("form");
   pay.append(el("p", "Envoyez le paiement MVola au 0387996554, puis remplissez ceci."), choice, payer, phone, ref, el("button", "Envoyer ma demande", "btn"));
@@ -180,11 +217,16 @@ async function dashboard() {
     pay.reset(); say("Demande envoyée. Votre paiement sera vérifié.");
   };
 
-  show(0, el("h2", company.name),
-    el("p", active ? "Abonnement " + plan.plan + " actif" : "Aucun abonnement actif"),
+  const badge = el("span", active ? "Forfait " + plan.plan + (plan.expires_at ? " · jusqu’au " + new Date(plan.expires_at).toLocaleDateString("fr-FR") : "") : "Aucun abonnement actif", "badge");
+  badge.dataset.state = active ? "ok" : "off";
+  const stats = el("div", "", "stats");
+  [["Clients", c.data.length], ["Rendez-vous à venir", bookings.length], ["Services", sv.data.length]].forEach(([l, v]) => {
+    const d = el("div", "", "stat"); d.append(el("p", l), el("h3", String(v))); stats.append(d);
+  });
+  show(0, el("h2", "Tableau de bord"), el("p", company.name + (company.sector ? " · " + company.sector : ""), "sub"), badge, stats,
     panel("Rendez-vous à venir (" + bookings.length + ")", !!active, ...(bookings.length ? bookings : [el("p", "Aucun rendez-vous à venir.")])),
     panel("Mes services (" + sv.data.length + ")", false, ...sv.data.map((x) => el("p", x.name + " : " + x.price + " (" + x.duration_minutes + " min)")), add),
-    panel("Mon abonnement", !active, pay));
+    panel("Mon abonnement", !active, planCards((n, p) => { choice.value = n + "|" + p; say("Forfait " + n + " choisi. Remplissez la demande ci-dessous."); }), pay));
 }
 
 function search() {
