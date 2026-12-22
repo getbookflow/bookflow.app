@@ -66,6 +66,10 @@
   details.card[open]>summary::after{transform:rotate(90deg)}
   .ad .ad-img{width:calc(100% + 36px);max-width:none;margin:-18px -18px 6px;height:130px;object-fit:cover}
   .row-item .ad-img{width:100%;height:110px;object-fit:cover;border-radius:10px}
+  .tabs button{display:grid;justify-items:center;align-content:center;gap:3px}
+  .tabs button span{font-size:.68rem;font-weight:700}
+  .picker{display:grid;justify-items:center;gap:6px;padding:18px;border:2px dashed var(--line);border-radius:14px;color:var(--ink-2);text-align:center;cursor:pointer;font-weight:700}
+  .picker strong{font-size:1.7rem}.picker img{max-height:120px;max-width:100%;border-radius:10px}
   .me{justify-self:end;background:var(--brand-soft)}
 </style>
 </head>
@@ -153,17 +157,17 @@ async function start(u) {
   }
   $("auth").hidden = $("hero").hidden = $("pricing").hidden = true; $("tabs").hidden = false; $("bell").hidden = false;
   $("tabs").replaceChildren(
-    button(isClient() ? "🏠\nAccueil" : "📊\nTableau", isClient() ? search : dashboard, ""),
-    button("💬\nMessages", inbox, ""),
-    button("👤\nProfil", profile, ""));
+    tab(isClient() ? "home" : "chart", isClient() ? "Accueil" : "Tableau", isClient() ? search : dashboard),
+    tab("chat", "Messages", inbox),
+    tab("user", "Profil", profile));
   channel = sb.channel("msg-" + u.id).on("postgres_changes", { event: "INSERT", schema: "public", table: "bf_messages" }, (p) => {
     if (p.new.from_company === isClient()) $("count").textContent = ++unread;
   }).subscribe();
   if (company) {
-    const home = button("🏠\nAccueil", search, ""); home.style.order = -1; $("tabs").append(home);
+    const home = tab("home", "Accueil", search); home.style.order = -1; $("tabs").append(home);
     listenCalls();
     const a = await sb.from("bookflow_admins").select("user_id").eq("user_id", u.id).maybeSingle();
-    if (a.data) $("tabs").append(button("🛡️\nAdmin", adminView, ""));
+    if (a.data) $("tabs").append(tab("shield", "Admin", adminView));
   }
   isClient() ? search() : dashboard();
 }
@@ -175,9 +179,9 @@ function show(tab, ...nodes) {
 }
 
 const PLANS = [
-  ["Starter", 9, ["Réservations en ligne", "Gestion des services", "Tableau de bord simple"]],
-  ["Business", 19, ["Tout Starter", "Messages avec les clients", "Appels vocaux"]],
-  ["Premium", 39, ["Tout Business", "Publicité et vidéo (bientôt)", "Assistance prioritaire"]]];
+  ["Starter", 9, ["Réservations en ligne", "Gestion des services", "Tableau de bord", "Photo de profil", "1 publicité"]],
+  ["Business", 19, ["Tout Starter", "Messages avec les clients", "Appels vocaux", "Statistiques et historique", "3 publicités"]],
+  ["Premium", 39, ["Tout Business", "Publicités illimitées", "Mise en avant ⭐ sur l’accueil", "Rapport mensuel détaillé", "Vidéo publicitaire (bientôt)", "Assistance prioritaire"]]];
 let wanted = null;
 function planCards(pick) {
   const grid = el("div", "", "plans");
@@ -196,6 +200,25 @@ $("pricing").append(planCards((n) => {
   $("auth").scrollIntoView({ behavior: "smooth" });
 }));
 
+const ICONS = {
+  home: '<path d="M3 11l9-8 9 8v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/>',
+  chart: '<path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/>',
+  chat: '<path d="M21 12a8 8 0 0 1-11.5 7.2L4 20l1-4.5A8 8 0 1 1 21 12z"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  shield: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/>'};
+function tab(icon, label, fn) {
+  const b = button("", fn, "");
+  b.innerHTML = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + ICONS[icon] + "</svg><span>" + label + "</span>";
+  return b;
+}
+function picker(text) {
+  const wrap = el("label", "", "picker"), input = el("input"), name = el("span", text), prev = new Image();
+  input.type = "file"; input.accept = "image/*"; input.hidden = true; prev.hidden = true; prev.alt = "";
+  input.onchange = () => { const f = input.files[0]; name.textContent = f ? f.name : text; prev.hidden = !f; if (f) prev.src = URL.createObjectURL(f); };
+  wrap.append(prev, el("strong", "📷"), name, input);
+  return { wrap, input };
+}
+
 function field(type, label) {
   const i = el("input"); i.type = type; i.placeholder = label;
   i.setAttribute("aria-label", label); i.required = true;
@@ -212,7 +235,7 @@ async function dashboard() {
   const from = new Date(); from.setHours(0, 0, 0, 0);
   const mine = (t) => sb.from(t).select("*").eq("company_id", company.id);
   const [b, c, sv, sub] = await Promise.all([
-    mine("bookings").gte("booking_date", from.toISOString()).order("booking_date"),
+    mine("bookings").order("booking_date"),
     mine("customers"), mine("company_services"), mine("subscriptions").maybeSingle()]);
   const failed = [b, c, sv, sub].find((r) => r.error);
   if (failed) { show(0); return say("Chargement impossible : " + failed.error.message); }
@@ -220,7 +243,7 @@ async function dashboard() {
   const plan = sub.data;
   const active = plan && plan.status === "active" && (!plan.expires_at || new Date(plan.expires_at) > new Date());
 
-  const bookings = b.data.filter((x) => x.status !== "cancelled").map((x) => {
+  const bookings = b.data.filter((x) => x.status !== "cancelled" && new Date(x.booking_date) >= from).map((x) => {
     const who = c.data.find((k) => k.id === x.customer_id) || {};
     const card = el("div", "", "row-item");
     card.append(
@@ -265,13 +288,22 @@ async function dashboard() {
   [["Clients", c.data.length], ["Rendez-vous à venir", bookings.length], ["Services", sv.data.length]].forEach(([l, v]) => {
     const d = el("div", "", "stat"); d.append(el("p", l), el("h3", String(v))); stats.append(d);
   });
+  const tier = active ? plan.plan : "", biz = tier === "Business" || tier === "Premium";
+  const past = b.data.filter((x) => new Date(x.booking_date) < from && x.status !== "cancelled").reverse();
+  const month = b.data.filter((x) => { const d = new Date(x.booking_date); return d.getMonth() === from.getMonth() && d.getFullYear() === from.getFullYear(); }).length;
+  const who = (x) => ((c.data.find((k) => k.id === x.customer_id) || {}).name || "Client");
+  const pStats = panel("Statistiques et historique", false, el("p", "Ce mois : " + month + " rendez-vous"), el("p", "Total : " + b.data.length + " rendez-vous"),
+    el("h4", "Historique récent"), ...(past.length ? past.slice(0, 10).map((x) => el("p", new Date(x.booking_date).toLocaleDateString("fr-FR") + " · " + who(x))) : [el("p", "Aucun ancien rendez-vous.")]));
+  const per = {};
+  b.data.forEach((x) => { const k = new Date(x.booking_date).toLocaleDateString("fr-FR", { month: "long", year: "numeric" }); per[k] = (per[k] || 0) + 1; });
+  const pRep = panel("Rapport mensuel", false, ...(Object.keys(per).length ? Object.entries(per).map(([k, v]) => el("p", k + " : " + v + " rendez-vous")) : [el("p", "Aucun rendez-vous.")]));
   const pBk = panel("Rendez-vous à venir (" + bookings.length + ")", !!active, ...(bookings.length ? bookings : [el("p", "Aucun rendez-vous à venir.")]));
   const pSv = panel("Mes services (" + sv.data.length + ")", false, ...sv.data.map((x) => el("p", x.name + " : " + x.price + " (" + x.duration_minutes + " min)")), add);
   const pSub = panel("Mon abonnement", !active, planCards((n, p) => { choice.value = n + "|" + p; say("Forfait " + n + " choisi. Remplissez la demande ci-dessous."); }), pay);
   const open = (p) => () => { p.open = true; p.scrollIntoView({ behavior: "smooth" }); };
   const quick = el("div", "", "quick");
   quick.append(button("➕\nService", open(pSv), ""), button("📣\nPublicité", profile, ""), button("💬\nMessages", inbox, ""), button("💳\nAbonnement", open(pSub), ""));
-  show(0, el("h2", "Tableau de bord"), el("p", company.name + (company.sector ? " · " + company.sector : ""), "sub"), badge, quick, stats, pBk, pSv, pSub);
+  show(0, el("h2", "Tableau de bord"), el("p", company.name + (company.sector ? " · " + company.sector : ""), "sub"), badge, quick, stats, pBk, pSv, ...(biz ? [pStats] : []), ...(tier === "Premium" ? [pRep] : []), pSub);
 }
 
 function avatar(c, big) {
@@ -291,9 +323,10 @@ function search() {
     const { data, error } = await sb.rpc("search_companies", { q: input.value.trim() });
     if (n !== last) return;
     if (error) return say("Recherche impossible : " + error.message);
+    data.sort((x, y) => (y.plan === "Premium") - (x.plan === "Premium"));
     list.replaceChildren(...data.map((c) => {
       const card = button("", () => openCompany(c), "row-item company"), t = el("div");
-      t.append(el("strong", c.name), el("small", c.sector || "Entreprise"));
+      t.append(el("strong", c.name + (c.plan === "Premium" ? " ⭐" : "")), el("small", c.sector || "Entreprise"));
       card.append(avatar(c), t);
       return card;
     }));
@@ -384,8 +417,8 @@ async function profile() {
   const name = user.user_metadata.full_name || (company && company.name) || user.email;
   const nodes = [el("h2", name), el("p", user.email)];
   if (company) {
-    const file = el("input"); file.type = "file"; file.accept = "image/*";
-    file.onchange = async () => {
+    const pk = picker("Choisir une photo"), file = pk.input;
+    file.addEventListener("change", async () => {
       const f = file.files[0];
       if (!f) return;
       if (f.size > 2e6) return say("Image trop lourde (2 Mo maximum).");
@@ -396,14 +429,18 @@ async function profile() {
       const r = await sb.from("companies").update({ logo_url: url }).eq("id", company.id);
       if (r.error) return say("Erreur : " + r.error.message);
       company.logo_url = url; await profile(); say("Photo mise à jour.");
-    };
+    });
+    const sub = await sb.from("subscriptions").select("plan,status,expires_at").eq("company_id", company.id).maybeSingle();
+    const ok = sub.data && sub.data.status === "active" && (!sub.data.expires_at || new Date(sub.data.expires_at) > new Date());
+    const max = ok ? ({ Starter: 1, Business: 3 }[sub.data.plan] || 99) : 0;
     const mine = await sb.from("bf_ads").select("*").eq("company_id", company.id).order("created_at", { ascending: false });
     const text = el("input"); text.type = "text"; text.maxLength = 140; text.placeholder = "Votre publicité (140 caractères)"; text.required = true;
-    const pic = el("input"); pic.type = "file"; pic.accept = "image/*"; pic.setAttribute("aria-label", "Photo de la publicité");
-    const form = el("form"); form.append(text, el("label", "Photo de la publicité (facultatif)"), pic, el("button", "Publier", "btn"));
+    const pk2 = picker("Ajouter une photo (facultatif)"), pic = pk2.input;
+    const form = el("form"); form.append(text, pk2.wrap, el("button", "Publier", "btn"));
     form.onsubmit = async (ev) => {
       ev.preventDefault();
       try {
+        if ((mine.data || []).length >= max) throw new Error(max ? "Votre forfait permet " + max + " publicité(s). Passez au forfait supérieur." : "Un abonnement actif est nécessaire.");
         const f = pic.files[0]; let image_url = null;
         if (f) {
           if (f.size > 2e6) throw new Error("Image trop lourde (2 Mo maximum).");
@@ -424,7 +461,7 @@ async function profile() {
       return d;
     });
     nodes.unshift(avatar(company, true));
-    nodes.push(panel("Photo de profil", false, file), panel("Mes publicités (" + rows.length + ")", true, ...rows, form));
+    nodes.push(panel("Photo de profil", false, pk.wrap), panel("Mes publicités (" + rows.length + (max < 99 ? "/" + max : "") + ")", true, ...rows, form));
   }
   nodes.push(button("Se déconnecter", async () => { await sb.auth.signOut(); location.reload(); }, "btn ghost"));
   show(2, ...nodes);
