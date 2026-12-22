@@ -192,8 +192,8 @@ function show(tab, ...nodes) {
 }
 
 const PLANS = [
-  ["Starter", 9, ["Réservation en ligne par vos clients, 24h/24", "Créneaux libres automatiques selon vos horaires", "Ajout de rendez-vous à la main", "Services et tableau de bord par date", "Photo de profil et 1 publicité"]],
-  ["Business", 19, ["Tout Starter", "Messages avec les clients", "Appels vocaux", "Statistiques et historique", "3 publicités"]],
+  ["Starter", 9, ["Réservation en ligne par vos clients, 24h/24", "Créneaux libres automatiques selon vos horaires", "Ajout de rendez-vous à la main", "Services et tableau de bord par date", "Photo de profil et 1 publicité par mois"]],
+  ["Business", 19, ["Tout Starter", "Messages avec les clients", "Appels vocaux", "Statistiques et historique", "1 publicité par mois"]],
   ["Premium", 39, ["Tout Business", "Publicités illimitées", "Mise en avant ⭐ sur l’accueil", "Rapport mensuel détaillé", "Vidéo publicitaire (bientôt)", "Assistance prioritaire"]],
   ["Équipe", 59, ["Tout Premium", "Plusieurs employés", "Le patron répartit les rendez-vous", "Emplois du temps de l’équipe", "Demander un autre horaire au client"]]];
 let wanted = null;
@@ -608,15 +608,18 @@ async function profile() {
     });
     const sub = await sb.from("subscriptions").select("plan,status,expires_at").eq("company_id", company.id).maybeSingle();
     const ok = sub.data && sub.data.status === "active" && (!sub.data.expires_at || new Date(sub.data.expires_at) > new Date());
-    const max = ok ? ({ Starter: 1, Business: 3 }[sub.data.plan] || 99) : 0;
+    const limited = ok && ["Starter", "Business"].includes(sub.data.plan);
     const mine = await sb.from("bf_ads").select("*").eq("company_id", company.id).order("created_at", { ascending: false });
+    const first = new Date(); first.setDate(1); first.setHours(0, 0, 0, 0);
+    const used = (mine.data || []).filter((x) => new Date(x.created_at) >= first).length;
     const text = el("input"); text.type = "text"; text.maxLength = 140; text.placeholder = "Votre publicité (140 caractères)"; text.required = true;
     const pk2 = picker("Ajouter une photo (facultatif)"), pic = pk2.input;
     const form = el("form"); form.append(text, pk2.wrap, el("button", "Publier", "btn"));
     form.onsubmit = async (ev) => {
       ev.preventDefault();
       try {
-        if ((mine.data || []).length >= max) throw new Error(max ? "Votre forfait permet " + max + " publicité(s). Passez au forfait supérieur." : "Un abonnement actif est nécessaire.");
+        if (!ok) throw new Error("Un abonnement actif est nécessaire.");
+        if (limited && used >= 1) throw new Error("Une seule publicité par mois avec votre forfait. Vous pourrez publier de nouveau le mois prochain.");
         const f = pic.files[0]; let image_url = null;
         if (f) {
           if (f.size > 2e6) throw new Error("Image trop lourde (2 Mo maximum).");
@@ -630,10 +633,10 @@ async function profile() {
         profile();
       } catch (e) { say("Publication refusée : " + e.message); }
     };
-    const rows = ((mine.data) || []).map((x) => {
+    const rows = ((mine.data) || []).filter((x) => !x.ended).map((x) => {
       const d = el("div", "", "row-item");
       if (x.image_url) { const i = new Image(); i.src = x.image_url; i.alt = ""; i.className = "ad-img"; d.append(i); }
-      d.append(el("p", x.body), button("Supprimer", async () => { await sb.from("bf_ads").delete().eq("id", x.id); profile(); }, "link-btn"));
+      d.append(el("p", x.body), button("Supprimer", async () => { await sb.from("bf_ads").update({ ended: true }).eq("id", x.id); profile(); }, "link-btn"));
       return d;
     });
     const bio = el("textarea"); bio.maxLength = 300; bio.placeholder = "Présentez votre entreprise (300 caractères)"; bio.value = company.bio || "";
@@ -645,7 +648,7 @@ async function profile() {
       company.bio = bio.value.trim(); say("Présentation enregistrée.");
     };
     nodes.unshift(avatar(company, true));
-    nodes.push(panel("Photo de profil", false, pk.wrap), panel("Présentation de l’entreprise", false, bf), panel("Mes publicités (" + rows.length + (max < 99 ? "/" + max : "") + ")", true, ...rows, form));
+    nodes.push(panel("Photo de profil", false, pk.wrap), panel("Présentation de l’entreprise", false, bf), panel("Mes publicités (" + rows.length + ")", true, el("p", limited ? "Ce mois-ci : " + used + "/1 publicité publiée. Elle reste visible 30 jours." : "Publicités illimitées avec votre forfait. Chacune reste visible 30 jours.", "sub"), ...rows, form));
   }
   nodes.push(button("Se déconnecter", async () => { await sb.auth.signOut(); location.reload(); }, "btn ghost"));
   show(2, ...nodes);
