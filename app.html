@@ -94,19 +94,91 @@ async function start(u) {
   }
   $("auth").hidden = true; $("tabs").hidden = false; $("bell").hidden = false;
   $("tabs").replaceChildren(
-    button(isClient() ? "🔍 Rechercher" : "📊 Tableau", isClient() ? search : () => location.href = "index.html", ""),
+    button(isClient() ? "🔍 Rechercher" : "🏠 Accueil", isClient() ? search : dashboard, ""),
     button("💬 Messages", inbox, ""),
     button("👤 Profil", profile, ""));
   channel = sb.channel("msg-" + u.id).on("postgres_changes", { event: "INSERT", schema: "public", table: "bf_messages" }, (p) => {
     if (p.new.from_company === isClient()) $("count").textContent = ++unread;
   }).subscribe();
-  isClient() ? search() : inbox();
+  isClient() ? search() : dashboard();
 }
 
 function show(tab, ...nodes) {
   say("");
   [...$("tabs").children].forEach((b, i) => b.classList.toggle("on", i === tab));
   $("view").replaceChildren(...nodes);
+}
+
+function field(type, label) {
+  const i = el("input"); i.type = type; i.placeholder = label;
+  i.setAttribute("aria-label", label); i.required = true;
+  return i;
+}
+function panel(title, open, ...nodes) {
+  const d = el("details", "", "card stack"); d.open = open;
+  d.append(el("summary", title), ...nodes);
+  return d;
+}
+
+async function dashboard() {
+  show(0, el("p", "Chargement…"));
+  const from = new Date(); from.setHours(0, 0, 0, 0);
+  const mine = (t) => sb.from(t).select("*").eq("company_id", company.id);
+  const [b, c, sv, sub] = await Promise.all([
+    mine("bookings").gte("booking_date", from.toISOString()).order("booking_date"),
+    mine("customers"), mine("company_services"), mine("subscriptions").maybeSingle()]);
+  const failed = [b, c, sv, sub].find((r) => r.error);
+  if (failed) { show(0); return say("Chargement impossible : " + failed.error.message); }
+
+  const plan = sub.data;
+  const active = plan && plan.status === "active" && (!plan.expires_at || new Date(plan.expires_at) > new Date());
+
+  const bookings = b.data.filter((x) => x.status !== "cancelled").map((x) => {
+    const who = c.data.find((k) => k.id === x.customer_id) || {};
+    const card = el("div", "", "row-item");
+    card.append(
+      el("strong", new Date(x.booking_date).toLocaleString("fr-FR", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })),
+      el("p", [who.name || "Client", who.phone].filter(Boolean).join(", ")),
+      el("p", x.description),
+      button("Supprimer", async () => {
+        if (!confirm("Supprimer ce rendez-vous ?")) return;
+        const r = await sb.from("bookings").delete().eq("id", x.id).eq("company_id", company.id);
+        r.error ? say("Erreur : " + r.error.message) : dashboard();
+      }, "link-btn"));
+    return card;
+  });
+
+  const name = field("text", "Nom du service"), price = field("number", "Prix"), time = field("number", "Durée en minutes");
+  price.min = 0; price.step = "0.01"; time.min = 1;
+  const add = el("form");
+  add.append(name, price, time, el("button", "Ajouter le service", "btn"));
+  add.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const r = await sb.from("company_services").insert({ company_id: company.id, name: name.value.trim(), price: Number(price.value), duration_minutes: Number(time.value) });
+    r.error ? say("Ajout refusé : " + r.error.message) : dashboard();
+  };
+
+  const choice = el("select"); choice.setAttribute("aria-label", "Forfait");
+  [["Starter", 9], ["Business", 19], ["Premium", 39]].forEach(([n, v]) => choice.add(new Option(n + ", " + v + " USD par mois", n + "|" + v)));
+  const payer = field("text", "Votre nom"), phone = field("tel", "Votre numéro MVola"), ref = field("text", "Référence du transfert");
+  const pay = el("form");
+  pay.append(el("p", "Envoyez le paiement MVola au 0387996554, puis remplissez ceci."), choice, payer, phone, ref, el("button", "Envoyer ma demande", "btn"));
+  pay.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const [n, v] = choice.value.split("|");
+    const r = await sb.from("payment_requests").insert({ company_id: company.id, customer_name: payer.value, customer_phone: phone.value, payment_reference: ref.value, plan: n, amount: v + " USD", status: "pending" });
+    if (r.error) return say("Erreur : " + r.error.message);
+    pay.reset(); say("Demande envoyée. Votre paiement sera vérifié.");
+  };
+
+  const more = el("a", "Appels, clients, employés et autres réglages", "link-btn");
+  more.href = "index.html";
+  show(0, el("h2", company.name),
+    el("p", active ? "Abonnement " + plan.plan + " actif" : "Aucun abonnement actif"),
+    panel("Rendez-vous à venir (" + bookings.length + ")", !!active, ...(bookings.length ? bookings : [el("p", "Aucun rendez-vous à venir.")])),
+    panel("Mes services (" + sv.data.length + ")", false, ...sv.data.map((x) => el("p", x.name + " : " + x.price + " (" + x.duration_minutes + " min)")), add),
+    panel("Mon abonnement", !active, pay),
+    more);
 }
 
 function search() {
@@ -214,3 +286,4 @@ sb.auth.getSession().then(({ data }) => { if (data.session) start(data.session.u
 </script>
 </body>
 </html>
+ 
