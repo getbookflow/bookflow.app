@@ -46,6 +46,7 @@
   .ad:nth-child(2n){background:linear-gradient(135deg,#0F7B55,#2AB3A6)}
   .ad:nth-child(3n){background:linear-gradient(135deg,#B26A00,#E0613F)}
   .ad strong{font-size:1.05rem}.ad p{opacity:.92}
+  .tabs button{min-width:0;padding:0 2px;font-size:.68rem}
   .me{justify-self:end;background:var(--brand-soft)}
 </style>
 </head>
@@ -140,6 +141,7 @@ async function start(u) {
     if (p.new.from_company === isClient()) $("count").textContent = ++unread;
   }).subscribe();
   if (company) {
+    const home = button("🏠\nAccueil", search, ""); home.style.order = -1; $("tabs").append(home);
     listenCalls();
     const a = await sb.from("bookflow_admins").select("user_id").eq("user_id", u.id).maybeSingle();
     if (a.data) $("tabs").append(button("🛡️\nAdmin", adminView, ""));
@@ -260,7 +262,7 @@ function avatar(c, big) {
 function search() {
   const input = el("input"); input.type = "text"; input.placeholder = "🔍 Chercher une entreprise ou une branche";
   const ads = el("div", "", "ads"), list = el("div", "", "stack"), title = el("h3", "Entreprises inscrites");
-  const first = String(user.user_metadata.full_name || "").split(" ")[0];
+  const first = String(user.user_metadata.full_name || (company && company.name) || "").split(" ")[0];
   let last = 0;
   const run = async () => {
     const n = ++last;
@@ -281,13 +283,14 @@ function search() {
     d.onclick = () => openCompany({ id: x.company_id, name: x.company_name, plan: x.plan, sector: x.sector, logo_url: x.logo_url });
     ads.append(d);
   }));
-  show(0, el("h2", "Bonjour " + (first || "") + " 👋"), input, ads, title, list); run();
+  show(isClient() ? 0 : 3, el("h2", "Bonjour " + (first || "") + " 👋"), input, ads, title, list); run();
 }
 
 async function openCompany(c) {
   const head = el("div", "", "company-head"), t = el("div");
   t.append(el("h2", c.name), el("p", c.sector || "", "sub"));
   head.append(avatar(c, true), t);
+  if (!isClient()) return show(3, head, el("p", "Aperçu : voici ce que voient vos clients."));
   const nodes = [head];
   if (c.plan === "Business" || c.plan === "Premium") {
     nodes.push(button("💬 Envoyer un message", () => thread(c.id, user.id, c.name)),
@@ -421,7 +424,7 @@ function myBookings(c) {
 async function adminView() {
   const { data, error } = await sb.from("payment_requests").select("*").eq("status", "pending").order("created_at");
   if (error) return say("Erreur : " + error.message);
-  show(3, el("h2", "Paiements à valider (" + data.length + ")"), ...data.map((p) => {
+  show(4, el("h2", "Paiements à valider (" + data.length + ")"), ...data.map((p) => {
     const d = el("div", "", "row-item");
     d.append(el("strong", p.plan + ", " + p.amount), el("p", [p.customer_name, p.customer_phone, "Réf. " + p.payment_reference].join(", ")),
       button("Valider", () => decide(p, "approved"), "btn"), button("Refuser", () => decide(p, "rejected"), "btn ghost"));
