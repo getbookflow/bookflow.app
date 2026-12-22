@@ -194,7 +194,8 @@ function show(tab, ...nodes) {
 const PLANS = [
   ["Starter", 9, ["Réservation en ligne par vos clients, 24h/24", "Créneaux libres automatiques selon vos horaires", "Ajout de rendez-vous à la main", "Services et tableau de bord par date", "Photo de profil et 1 publicité"]],
   ["Business", 19, ["Tout Starter", "Messages avec les clients", "Appels vocaux", "Statistiques et historique", "3 publicités"]],
-  ["Premium", 39, ["Tout Business", "Publicités illimitées", "Mise en avant ⭐ sur l’accueil", "Rapport mensuel détaillé", "Vidéo publicitaire (bientôt)", "Assistance prioritaire"]]];
+  ["Premium", 39, ["Tout Business", "Publicités illimitées", "Mise en avant ⭐ sur l’accueil", "Rapport mensuel détaillé", "Vidéo publicitaire (bientôt)", "Assistance prioritaire"]],
+  ["Équipe", 59, ["Tout Premium", "Plusieurs employés", "Le patron répartit les rendez-vous", "Emplois du temps de l’équipe", "Demander un autre horaire au client"]]];
 let wanted = null;
 function planCards(pick) {
   const grid = el("div", "", "plans");
@@ -241,6 +242,8 @@ function dayLabel(d) {
   return diff === 0 ? "Aujourd’hui · " + l : diff === 1 ? "Demain · " + l : l;
 }
 let isAdmin = false;
+const isBiz = (p) => ["Business", "Premium", "Équipe"].includes(p);
+const isPrem = (p) => p === "Premium" || p === "Équipe";
 async function logout() { await sb.auth.signOut(); location.reload(); }
 function back(fn) { return button("← Retour", () => fn(), "link-btn"); }
 function picker(text) {
@@ -266,9 +269,9 @@ async function dashboard() {
   show(0, el("p", "Chargement…"));
   const from = new Date(); from.setHours(0, 0, 0, 0);
   const mine = (t) => sb.from(t).select("*").eq("company_id", company.id);
-  const [b, c, sv, sub] = await Promise.all([
+  const [b, c, sv, sub, em] = await Promise.all([
     mine("bookings").order("booking_date"),
-    mine("customers"), mine("company_services"), mine("subscriptions").maybeSingle()]);
+    mine("customers"), mine("company_services"), mine("subscriptions").maybeSingle(), mine("employees")]);
   const failed = [b, c, sv, sub].find((r) => r.error);
   const sOk = sub.data && sub.data.status === "active" && (!sub.data.expires_at || new Date(sub.data.expires_at) > new Date());
   if (failed && (sOk || isAdmin)) { show(0); return say("Chargement impossible : " + failed.error.message); }
@@ -277,6 +280,7 @@ async function dashboard() {
   const plan = sub.data;
   const active = plan && plan.status === "active" && (!plan.expires_at || new Date(plan.expires_at) > new Date());
 
+  const isEq = active && plan.plan === "Équipe", staff = em.data || [];
   const bookings = b.data.filter((x) => x.status !== "cancelled" && new Date(x.booking_date) >= from).map((x) => {
     const who = c.data.find((k) => k.id === x.customer_id) || {};
     const card = el("div", "", "row-item");
@@ -290,6 +294,27 @@ async function dashboard() {
         const r = await sb.from("bookings").delete().eq("id", x.id).eq("company_id", company.id);
         r.error ? say("Erreur : " + r.error.message) : dashboard();
       }, "link-btn"));
+    if (isEq) {
+      const sel = el("select"); sel.setAttribute("aria-label", "Assigner à");
+      sel.add(new Option("Non assigné", "")); staff.forEach((e) => sel.add(new Option(e.name, String(e.id))));
+      sel.value = x.assigned_to || "";
+      sel.onchange = async () => {
+        if (sel.value && b.data.some((o) => o.id !== x.id && o.assigned_to === sel.value && o.booking_date === x.booking_date && o.status !== "cancelled")) {
+          sel.value = x.assigned_to || ""; return say("Cet employé est déjà pris à cette heure.");
+        }
+        const r = await sb.from("bookings").update({ assigned_to: sel.value || null }).eq("id", x.id).eq("company_id", company.id);
+        if (r.error) return say("Erreur : " + r.error.message);
+        x.assigned_to = sel.value || null; say("Rendez-vous assigné.");
+      };
+      card.append(sel);
+      if (x.client_user_id) card.append(button("Demander un autre horaire", async () => {
+        const note = prompt("Message pour le client (facultatif) :", "");
+        if (note === null) return;
+        const r = await sb.from("bf_messages").insert({ company_id: company.id, client_id: x.client_user_id, client_name: who.name || "Client", company_name: company.name, from_company: true,
+          body: "Bonjour, votre rendez-vous du " + new Date(x.booking_date).toLocaleString("fr-FR", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }) + " ne peut pas être assuré. Pouvez-vous réserver un autre créneau ? " + note.trim() });
+        r.error ? say("Envoi impossible : " + r.error.message) : say("Demande envoyée au client.");
+      }, "link-btn"));
+    }
     return card;
   });
 
@@ -309,7 +334,7 @@ async function dashboard() {
   };
 
   const choice = el("select"); choice.setAttribute("aria-label", "Forfait");
-  [["Starter", 9], ["Business", 19], ["Premium", 39]].forEach(([n, v]) => choice.add(new Option(n + ", " + v + " USD par mois", n + "|" + v)));
+  PLANS.forEach(([n, v]) => choice.add(new Option(n + ", " + v + " USD par mois", n + "|" + v)));
   if (wanted) choice.value = wanted + "|" + PLANS.find((x) => x[0] === wanted)[1];
   const payer = field("text", "Votre nom"), phone = field("tel", "Votre numéro MVola"), ref = field("text", "Référence du transfert");
   const pay = el("form");
@@ -328,7 +353,7 @@ async function dashboard() {
   [["Clients", c.data.length], ["Rendez-vous à venir", bookings.length], ["Services", sv.data.length]].forEach(([l, v]) => {
     const d = el("div", "", "stat"); d.append(el("p", l), el("h3", String(v))); stats.append(d);
   });
-  const tier = active ? plan.plan : "", biz = tier === "Business" || tier === "Premium";
+  const tier = active ? plan.plan : "", biz = isBiz(tier);
   const past = b.data.filter((x) => new Date(x.booking_date) < from && x.status !== "cancelled").reverse();
   const live = b.data.filter((x) => x.status !== "cancelled");
   const month = live.filter((x) => { const d = new Date(x.booking_date); return d.getMonth() === from.getMonth() && d.getFullYear() === from.getFullYear(); }).length;
@@ -350,6 +375,28 @@ async function dashboard() {
     ? table(["Mois", "Rendez-vous", "Clients"], keys.map((k) => { const [y, m] = k.split("-"); return [new Date(+y, +m - 1, 1).toLocaleDateString("fr-FR", { month: "long", year: "numeric" }), per[k].n, per[k].ids.size]; }),
       ["Total", live.length, new Set(live.map((x) => x.customer_id)).size])
     : el("p", "Aucun rendez-vous."));
+  const en = field("text", "Nom de l’employé"), ep = field("text", "Poste (ex. coiffeur, docteur)");
+  const ef = el("form"); ef.append(en, ep, el("button", "Ajouter l’employé", "btn"));
+  ef.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const r = await sb.from("employees").insert({ company_id: company.id, name: en.value.trim(), position: ep.value.trim(), email: "", phone: "" });
+    r.error ? say("Erreur : " + r.error.message) : dashboard();
+  };
+  const staffRows = staff.map((e) => {
+    const d = el("div", "", "row-item");
+    d.append(el("strong", e.name), el("p", e.position || ""), button("Supprimer", async () => {
+      if (!confirm("Supprimer cet employé ?")) return;
+      const r = await sb.from("employees").delete().eq("id", e.id).eq("company_id", company.id);
+      r.error ? say("Erreur : " + r.error.message) : dashboard();
+    }, "link-btn"));
+    return d;
+  });
+  const pTeam = panel("Mon équipe (" + staff.length + ")", false, ...staffRows, ef);
+  const nameOf = (id) => (staff.find((e) => String(e.id) === String(id)) || {}).name || "Non assigné";
+  const planning = live.filter((x) => new Date(x.booking_date) >= from)
+    .map((x) => { const d = new Date(x.booking_date); return [nameOf(x.assigned_to), d.toLocaleDateString("fr-FR"), d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }), who(x)]; })
+    .sort((p, q) => String(p[0]).localeCompare(q[0]));
+  const pSched = panel("Emplois du temps de l’équipe", false, planning.length ? table(["Employé", "Date", "Heure", "Client"], planning) : el("p", "Aucun rendez-vous à venir."));
   const pBk = panel("Rendez-vous à venir (" + bookings.length + ")", !!active, ...(bookings.length ? agenda : [el("p", "Aucun rendez-vous à venir.")]));
   const pSv = panel("Mes services (" + sv.data.length + ")", false, ...sv.data.map((x) => el("p", x.name + " : " + x.price + " (" + x.duration_minutes + " min)")), add);
   const pSub = panel("Mon abonnement", !active, planCards((n, p) => { choice.value = n + "|" + p; say("Forfait " + n + " choisi. Remplissez la demande ci-dessous."); }), pay);
@@ -399,7 +446,7 @@ async function dashboard() {
     return show(0, el("h2", "Activez votre abonnement"), el("p", "Choisissez un forfait et envoyez votre paiement pour accéder à BookFlow.", "sub"), pSub,
       button("J’ai payé : actualiser", () => dashboard(), "btn ghost"), button("Se déconnecter", logout, "link-btn"));
   }
-  show(0, el("h2", "Tableau de bord"), el("p", company.name + (company.sector ? " · " + company.sector : ""), "sub"), badge, quick, stats, pBk, pNew, pSv, pHours, ...(biz ? [pStats] : []), ...(tier === "Premium" ? [pRep] : []), pSub);
+  show(0, el("h2", "Tableau de bord"), el("p", company.name + (company.sector ? " · " + company.sector : ""), "sub"), badge, quick, stats, pBk, pNew, ...(isEq ? [pTeam, pSched] : []), pSv, pHours, ...(biz ? [pStats] : []), ...(isPrem(tier) ? [pRep] : []), pSub);
 }
 
 function avatar(c, big) {
@@ -419,10 +466,10 @@ function search() {
     const { data, error } = await sb.rpc("search_companies", { q: input.value.trim() });
     if (n !== last) return;
     if (error) return say("Recherche impossible : " + error.message);
-    data.sort((x, y) => (y.plan === "Premium") - (x.plan === "Premium"));
+    data.sort((x, y) => isPrem(y.plan) - isPrem(x.plan));
     list.replaceChildren(...data.map((c) => {
       const card = button("", () => openCompany(c), "row-item company"), t = el("div");
-      t.append(el("strong", c.name + (c.plan === "Premium" ? " ⭐" : "")), el("small", c.sector || "Entreprise"));
+      t.append(el("strong", c.name + (isPrem(c.plan) ? " ⭐" : "")), el("small", c.sector || "Entreprise"));
       card.append(avatar(c), t);
       return card;
     }));
@@ -453,7 +500,7 @@ async function openCompany(c) {
   });
   const feedNodes = [el("h3", "Actualités"), ...(posts.length ? posts : [el("p", "Aucune actualité pour le moment.", "sub")])];
   if (!isClient()) return show(3, back(search), head, bio, ...feedNodes);
-  const biz = c.plan === "Business" || c.plan === "Premium";
+  const biz = isBiz(c.plan);
   const quick = el("div", "", "quick");
   quick.append(button("📅\nRendez-vous", () => { form.hidden = !form.hidden; if (!form.hidden) form.scrollIntoView({ behavior: "smooth" }); }, ""));
   if (biz) quick.append(button("💬\nMessage", () => thread(c.id, user.id, c.name), ""), button("📞\nAppeler", () => callCompany(c), ""));
