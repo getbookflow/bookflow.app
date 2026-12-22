@@ -191,6 +191,8 @@ function show(tab, ...nodes) {
   $("view").replaceChildren(...nodes);
 }
 
+// À REMPLIR : coordonnées bancaires affichées aux entreprises (laissez vide tant que ce n’est pas prêt)
+const BANK = { banque: "BRED Madagascar", titulaire: "ANDRIANTSIMBAZAFY TIAVINA MANUEL", iban: "MG46 0000 8000 1605 0015 8650 962", bic: "BFAVMGMGXXX" };
 const PLANS = [
   ["Starter", 9, ["Réservation en ligne par vos clients, 24h/24", "Créneaux libres automatiques selon vos horaires", "Ajout de rendez-vous à la main", "Services et tableau de bord par date", "Photo de profil et 1 publicité par mois"]],
   ["Business", 19, ["Tout Starter", "Messages avec les clients", "Appels vocaux", "Statistiques et historique", "1 publicité par mois"]],
@@ -346,9 +348,18 @@ async function dashboard() {
   const choice = el("select"); choice.setAttribute("aria-label", "Forfait");
   PLANS.forEach(([n, v]) => choice.add(new Option(n + ", " + v + " USD par mois", n + "|" + v)));
   if (wanted) choice.value = wanted + "|" + PLANS.find((x) => x[0] === wanted)[1];
-  const payer = field("text", "Votre nom"), phone = field("tel", "Votre numéro MVola"), ref = field("text", "Référence du transfert");
-  const pay = el("form");
-  pay.append(el("p", "Envoyez le paiement MVola au 0387996554, puis remplissez ceci."), choice, payer, phone, ref, el("button", "Envoyer ma demande", "btn"));
+  const payer = field("text", "Nom du titulaire du compte qui paie"), phone = field("tel", "Votre téléphone"), ref = field("text", "Référence du virement");
+  const pay = el("form"), info = el("div", "", "row-item"), motif = "BOOKFLOW " + String(company.id).slice(0, 8).toUpperCase();
+  const showBank = () => {
+    const [n, v] = choice.value.split("|");
+    info.replaceChildren(el("strong", "Paiement par virement bancaire"), ...(BANK.iban ? [
+      el("p", "Banque : " + BANK.banque), el("p", "Titulaire : " + BANK.titulaire), el("p", "IBAN : " + BANK.iban), el("p", "BIC / SWIFT : " + BANK.bic),
+      el("p", "Montant : " + v + " USD (forfait " + n + ")"), el("p", "Motif à indiquer : " + motif)]
+      : [el("p", "Les coordonnées bancaires seront bientôt disponibles.")]));
+  };
+  choice.onchange = showBank; showBank();
+  pay.append(info, choice, payer, phone, ref, el("button", "J’ai fait le virement : envoyer ma demande", "btn"));
+  if (!BANK.iban) [...pay.elements].forEach((e) => { e.disabled = true; });
   pay.onsubmit = async (ev) => {
     ev.preventDefault();
     const [n, v] = choice.value.split("|");
@@ -409,7 +420,7 @@ async function dashboard() {
   const pSched = panel("Emplois du temps de l’équipe", false, planning.length ? table(["Employé", "Date", "Heure", "Client"], planning) : el("p", "Aucun rendez-vous à venir."));
   const pBk = panel("Rendez-vous à venir (" + bookings.length + ")", !!active, ...(bookings.length ? agenda : [el("p", "Aucun rendez-vous à venir.")]));
   const pSv = panel("Mes services (" + sv.data.length + ")", false, ...sv.data.map((x) => el("p", x.name + " : " + x.price + " (" + x.duration_minutes + " min)")), add);
-  const pSub = panel("Mon abonnement", !active, planCards((n, p) => { choice.value = n + "|" + p; say("Forfait " + n + " choisi. Remplissez la demande ci-dessous."); }), pay);
+  const pSub = panel("Mon abonnement", !active, planCards((n, p) => { choice.value = n + "|" + p; showBank(); say("Forfait " + n + " choisi. Faites le virement puis remplissez la demande."); }), pay);
   const cn = field("text", "Nom du client"), cp = field("tel", "Téléphone"), cd = field("date", "Date"), ct = field("time", "Heure");
   const ssel = el("select"); ssel.setAttribute("aria-label", "Service");
   sv.data.forEach((x, i) => ssel.add(new Option(x.name + " (" + x.duration_minutes + " min)", i)));
