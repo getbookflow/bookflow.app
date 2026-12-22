@@ -70,6 +70,14 @@
   .tabs button span{font-size:.68rem;font-weight:700}
   .picker{display:grid;justify-items:center;gap:6px;padding:18px;border:2px dashed var(--line);border-radius:14px;color:var(--ink-2);text-align:center;cursor:pointer;font-weight:700}
   .picker strong{font-size:1.7rem}.picker img{max-height:120px;max-width:100%;border-radius:10px}
+  .tbl-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:14px}
+  .tbl{width:100%;border-collapse:collapse;font-size:.86rem}
+  .tbl th{background:var(--brand-soft);color:var(--brand);text-align:left;font-size:.7rem;text-transform:uppercase;letter-spacing:.05em;padding:10px 12px;white-space:nowrap}
+  .tbl td{padding:10px 12px;border-top:1px solid var(--line)}
+  .tbl tbody tr:nth-child(even){background:var(--paper)}
+  .tbl td:first-child{text-transform:capitalize}
+  .tbl tfoot td{font-weight:800;background:var(--brand-soft)}
+  .day{margin:12px 0 0;padding-bottom:6px;border-bottom:2px solid var(--brand-soft);color:var(--brand);text-transform:capitalize}
   .me{justify-self:end;background:var(--brand-soft)}
 </style>
 </head>
@@ -211,6 +219,22 @@ function tab(icon, label, fn) {
   b.innerHTML = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + ICONS[icon] + "</svg><span>" + label + "</span>";
   return b;
 }
+function table(head, rows, foot) {
+  const wrap = el("div", "", "tbl-wrap"), t = el("table", "", "tbl"), tr = el("tr"), body = el("tbody");
+  head.forEach((h) => tr.append(el("th", h)));
+  t.append(el("thead")); t.firstChild.append(tr);
+  rows.forEach((r) => { const row = el("tr"); r.forEach((v) => row.append(el("td", String(v)))); body.append(row); });
+  t.append(body);
+  if (foot) { const f = el("tfoot"), row = el("tr"); foot.forEach((v) => row.append(el("td", String(v)))); f.append(row); t.append(f); }
+  wrap.append(t);
+  return wrap;
+}
+function dayLabel(d) {
+  const t = new Date(); t.setHours(0, 0, 0, 0);
+  const diff = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - t) / 864e5);
+  const l = d.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
+  return diff === 0 ? "Aujourd’hui · " + l : diff === 1 ? "Demain · " + l : l;
+}
 function picker(text) {
   const wrap = el("label", "", "picker"), input = el("input"), name = el("span", text), prev = new Image();
   input.type = "file"; input.accept = "image/*"; input.hidden = true; prev.hidden = true; prev.alt = "";
@@ -246,8 +270,9 @@ async function dashboard() {
   const bookings = b.data.filter((x) => x.status !== "cancelled" && new Date(x.booking_date) >= from).map((x) => {
     const who = c.data.find((k) => k.id === x.customer_id) || {};
     const card = el("div", "", "row-item");
+    const when = new Date(x.booking_date); card.dataset.day = when.toDateString(); card.dataset.label = dayLabel(when);
     card.append(
-      el("strong", new Date(x.booking_date).toLocaleString("fr-FR", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })),
+      el("strong", new Date(x.booking_date).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })),
       el("p", [who.name || "Client", who.phone].filter(Boolean).join(", ")),
       el("p", x.description),
       button("Supprimer", async () => {
@@ -258,6 +283,11 @@ async function dashboard() {
     return card;
   });
 
+  const agenda = []; let lastDay = "";
+  bookings.forEach((card) => {
+    if (card.dataset.day !== lastDay) { lastDay = card.dataset.day; agenda.push(el("h4", card.dataset.label, "day")); }
+    agenda.push(card);
+  });
   const name = field("text", "Nom du service"), price = field("number", "Prix"), time = field("number", "Durée en minutes");
   price.min = 0; price.step = "0.01"; time.min = 1;
   const add = el("form");
@@ -290,14 +320,27 @@ async function dashboard() {
   });
   const tier = active ? plan.plan : "", biz = tier === "Business" || tier === "Premium";
   const past = b.data.filter((x) => new Date(x.booking_date) < from && x.status !== "cancelled").reverse();
-  const month = b.data.filter((x) => { const d = new Date(x.booking_date); return d.getMonth() === from.getMonth() && d.getFullYear() === from.getFullYear(); }).length;
+  const live = b.data.filter((x) => x.status !== "cancelled");
+  const month = live.filter((x) => { const d = new Date(x.booking_date); return d.getMonth() === from.getMonth() && d.getFullYear() === from.getFullYear(); }).length;
   const who = (x) => ((c.data.find((k) => k.id === x.customer_id) || {}).name || "Client");
-  const pStats = panel("Statistiques et historique", false, el("p", "Ce mois : " + month + " rendez-vous"), el("p", "Total : " + b.data.length + " rendez-vous"),
-    el("h4", "Historique récent"), ...(past.length ? past.slice(0, 10).map((x) => el("p", new Date(x.booking_date).toLocaleDateString("fr-FR") + " · " + who(x))) : [el("p", "Aucun ancien rendez-vous.")]));
+  const pStats = panel("Statistiques et historique", false,
+    table(["Indicateur", "Valeur"], [["Rendez-vous ce mois", month], ["Rendez-vous à venir", bookings.length], ["Total des rendez-vous", live.length], ["Annulés", b.data.length - live.length], ["Clients", c.data.length]]),
+    el("h4", "Historique récent"),
+    past.length ? table(["Date", "Heure", "Client", "Service"], past.slice(0, 10).map((x) => {
+      const d = new Date(x.booking_date);
+      return [d.toLocaleDateString("fr-FR"), d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }), who(x), String(x.description || "").split("\n")[0].replace("Service choisi : ", "")];
+    })) : el("p", "Aucun ancien rendez-vous."));
   const per = {};
-  b.data.forEach((x) => { const k = new Date(x.booking_date).toLocaleDateString("fr-FR", { month: "long", year: "numeric" }); per[k] = (per[k] || 0) + 1; });
-  const pRep = panel("Rapport mensuel", false, ...(Object.keys(per).length ? Object.entries(per).map(([k, v]) => el("p", k + " : " + v + " rendez-vous")) : [el("p", "Aucun rendez-vous.")]));
-  const pBk = panel("Rendez-vous à venir (" + bookings.length + ")", !!active, ...(bookings.length ? bookings : [el("p", "Aucun rendez-vous à venir.")]));
+  live.forEach((x) => {
+    const d = new Date(x.booking_date), k = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0");
+    per[k] = per[k] || { n: 0, ids: new Set() }; per[k].n++; per[k].ids.add(x.customer_id);
+  });
+  const keys = Object.keys(per).sort().reverse();
+  const pRep = panel("Rapport mensuel", false, keys.length
+    ? table(["Mois", "Rendez-vous", "Clients"], keys.map((k) => { const [y, m] = k.split("-"); return [new Date(+y, +m - 1, 1).toLocaleDateString("fr-FR", { month: "long", year: "numeric" }), per[k].n, per[k].ids.size]; }),
+      ["Total", live.length, new Set(live.map((x) => x.customer_id)).size])
+    : el("p", "Aucun rendez-vous."));
+  const pBk = panel("Rendez-vous à venir (" + bookings.length + ")", !!active, ...(bookings.length ? agenda : [el("p", "Aucun rendez-vous à venir.")]));
   const pSv = panel("Mes services (" + sv.data.length + ")", false, ...sv.data.map((x) => el("p", x.name + " : " + x.price + " (" + x.duration_minutes + " min)")), add);
   const pSub = panel("Mon abonnement", !active, planCards((n, p) => { choice.value = n + "|" + p; say("Forfait " + n + " choisi. Remplissez la demande ci-dessous."); }), pay);
   const open = (p) => () => { p.open = true; p.scrollIntoView({ behavior: "smooth" }); };
