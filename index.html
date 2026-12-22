@@ -26,6 +26,26 @@
   .tabs button{white-space:pre-line;line-height:1.25;font-size:.72rem}
   .tabs button::first-line{font-size:1.35rem}
   details>summary{font-weight:800;cursor:pointer;min-height:44px;display:flex;align-items:center}
+  body{background:radial-gradient(900px 420px at 50% -160px,rgba(36,87,230,.2),transparent),var(--paper)}
+  .top{background:rgba(15,30,61,.94);backdrop-filter:blur(12px);border-radius:0 0 18px 18px}
+  .hero{background:linear-gradient(135deg,#0F1E3D 0%,#2457E6 65%,#7FA2FF 130%);border-radius:24px;padding:38px 24px;position:relative;overflow:hidden;box-shadow:0 26px 50px -30px rgba(36,87,230,.9)}
+  .hero::after{content:"";position:absolute;right:-70px;top:-70px;width:210px;height:210px;border-radius:50%;background:rgba(255,255,255,.12)}
+  .card{border-radius:20px}
+  .btn{border-radius:14px;box-shadow:0 12px 22px -14px var(--brand)}
+  .page{padding-bottom:118px}
+  .tabs{left:12px;right:12px;bottom:calc(10px + env(safe-area-inset-bottom,0px));padding-bottom:0;border:1px solid var(--line);border-radius:22px;overflow:hidden}
+  .avatar{width:48px;height:48px;border-radius:50%;background:linear-gradient(135deg,#2457E6,#7FA2FF);color:#fff;display:grid;place-items:center;font-weight:800;overflow:hidden;flex:none}
+  .avatar img{width:100%;height:100%;object-fit:cover}
+  .avatar.big{width:76px;height:76px;font-size:1.7rem}
+  .company{display:flex;align-items:center;gap:14px;border-radius:16px}
+  .company:active{transform:scale(.98)}
+  .company strong{display:block}.company small{color:var(--ink-2)}
+  .company-head{display:flex;align-items:center;gap:14px}
+  .ads{display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none}
+  .ad{flex:0 0 80%;scroll-snap-align:start;padding:18px;border-radius:18px;color:#fff;background:linear-gradient(135deg,#2457E6,#6B3FE0);display:grid;gap:6px;cursor:pointer}
+  .ad:nth-child(2n){background:linear-gradient(135deg,#0F7B55,#2AB3A6)}
+  .ad:nth-child(3n){background:linear-gradient(135deg,#B26A00,#E0613F)}
+  .ad strong{font-size:1.05rem}.ad p{opacity:.92}
   .me{justify-self:end;background:var(--brand-soft)}
 </style>
 </head>
@@ -35,7 +55,7 @@
   <div class="settings"><button type="button" class="ghost-btn" id="theme" aria-label="Thème clair ou sombre">🌙</button><button class="ghost-btn" id="bell" hidden>🔔 <span id="count">0</span></button></div>
 </header>
 <main class="page">
-  <section id="hero" class="hero"><h1>Gérez vos rendez-vous, simplement.</h1><p>Clients et entreprises au même endroit : recherche, réservation, messages et appels.</p></section>
+  <section id="hero" class="hero"><h1>Tous vos rendez-vous, au même endroit.</h1><p>Clients et entreprises au même endroit : recherche, réservation, messages et appels.</p></section>
   <form id="auth" class="card">
     <select id="role" aria-label="Type de compte">
       <option value="client">Je suis un client</option>
@@ -78,6 +98,7 @@ function button(text, fn, cls) {
   b.type = "button"; b.onclick = fn; return b;
 }
 function refresh() {
+  $("name").placeholder = $("role").value === "company" ? "Nom de l’entreprise (obligatoire)" : "Votre nom";
   $("extra").hidden = !signup;
   $("sector").hidden = $("role").value !== "company";
   $("go").textContent = signup ? "Créer mon compte" : "Se connecter";
@@ -95,7 +116,7 @@ $("auth").onsubmit = async (ev) => {
   const r = signup
     ? await sb.auth.signUp({ email, password, options: { data, emailRedirectTo: location.href } })
     : await sb.auth.signInWithPassword({ email, password });
-  if (r.error) return say("Échec : " + r.error.message);
+  if (r.error) { const m = r.error.message; return say(/already registered/i.test(m) ? "Un compte existe déjà avec cet e-mail. Touchez « J’ai déjà un compte » pour vous connecter." : /invalid login/i.test(m) ? "E-mail ou mot de passe incorrect." : "Échec : " + m); }
   if (!r.data.session) return say("Confirmez votre e-mail, puis connectez-vous.");
   start(r.data.session.user);
 };
@@ -104,7 +125,7 @@ async function start(u) {
   user = u; company = null;
   if (!isClient()) {
     const m = u.user_metadata;
-    let r = await sb.from("companies").select("id,name,sector").eq("owner_id", u.id).maybeSingle();
+    let r = await sb.from("companies").select("id,name,sector,logo_url").eq("owner_id", u.id).maybeSingle();
     if (!r.error && !r.data) r = await sb.from("companies").insert({ owner_id: u.id, name: m.company_name || "Mon entreprise", sector: m.sector }).select().single();
     if (r.error) return say("Erreur : " + r.error.message);
     company = r.data;
@@ -112,7 +133,7 @@ async function start(u) {
   }
   $("auth").hidden = $("hero").hidden = $("pricing").hidden = true; $("tabs").hidden = false; $("bell").hidden = false;
   $("tabs").replaceChildren(
-    button(isClient() ? "🔍\nRechercher" : "📊\nTableau", isClient() ? search : dashboard, ""),
+    button(isClient() ? "🏠\nAccueil" : "📊\nTableau", isClient() ? search : dashboard, ""),
     button("💬\nMessages", inbox, ""),
     button("👤\nProfil", profile, ""));
   channel = sb.channel("msg-" + u.id).on("postgres_changes", { event: "INSERT", schema: "public", table: "bf_messages" }, (p) => {
@@ -229,24 +250,45 @@ async function dashboard() {
     panel("Mon abonnement", !active, planCards((n, p) => { choice.value = n + "|" + p; say("Forfait " + n + " choisi. Remplissez la demande ci-dessous."); }), pay));
 }
 
+function avatar(c, big) {
+  const a = el("div", "", "avatar" + (big ? " big" : ""));
+  if (c.logo_url) { const i = new Image(); i.src = c.logo_url; i.alt = ""; a.append(i); }
+  else a.textContent = String(c.name || "?").charAt(0).toUpperCase();
+  return a;
+}
+
 function search() {
-  const input = el("input"); input.type = "text"; input.placeholder = "Nom ou branche de l’entreprise";
-  const list = el("div", "", "stack");
+  const input = el("input"); input.type = "text"; input.placeholder = "🔍 Chercher une entreprise ou une branche";
+  const ads = el("div", "", "ads"), list = el("div", "", "stack"), title = el("h3", "Entreprises inscrites");
+  const first = String(user.user_metadata.full_name || "").split(" ")[0];
   let last = 0;
   const run = async () => {
     const n = ++last;
     const { data, error } = await sb.rpc("search_companies", { q: input.value.trim() });
     if (n !== last) return;
     if (error) return say("Recherche impossible : " + error.message);
-    list.replaceChildren(...data.map((c) => button(c.name + (c.sector ? " (" + c.sector + ")" : ""), () => openCompany(c))));
+    list.replaceChildren(...data.map((c) => {
+      const card = button("", () => openCompany(c), "row-item company"), t = el("div");
+      t.append(el("strong", c.name), el("small", c.sector || "Entreprise"));
+      card.append(avatar(c), t);
+      return card;
+    }));
     if (!data.length) list.textContent = "Aucune entreprise trouvée.";
   };
   input.oninput = run;
-  show(0, input, list); run();
+  sb.rpc("list_ads").then(({ data }) => (data || []).forEach((x) => {
+    const d = el("div", "", "ad"); d.append(el("strong", x.company_name), el("p", x.body), el("small", "Voir l’entreprise →"));
+    d.onclick = () => openCompany({ id: x.company_id, name: x.company_name, plan: x.plan, sector: x.sector, logo_url: x.logo_url });
+    ads.append(d);
+  }));
+  show(0, el("h2", "Bonjour " + (first || "") + " 👋"), input, ads, title, list); run();
 }
 
 async function openCompany(c) {
-  const nodes = [el("h2", c.name)];
+  const head = el("div", "", "company-head"), t = el("div");
+  t.append(el("h2", c.name), el("p", c.sector || "", "sub"));
+  head.append(avatar(c, true), t);
+  const nodes = [head];
   if (c.plan === "Business" || c.plan === "Premium") {
     nodes.push(button("💬 Envoyer un message", () => thread(c.id, user.id, c.name)),
       button("📞 Appeler", () => callCompany(c)));
@@ -312,9 +354,40 @@ async function thread(companyId, clientId, title) {
   show(1, el("h2", title), ...data.map((m) => el("p", m.body, "row-item" + (m.from_company !== isClient() ? " me" : ""))), input, send);
 }
 
-function profile() {
-  show(2, el("h2", user.user_metadata.full_name || (company && company.name) || user.email), el("p", user.email),
-    button("Se déconnecter", async () => { await sb.auth.signOut(); location.reload(); }, "btn ghost"));
+async function profile() {
+  const name = user.user_metadata.full_name || (company && company.name) || user.email;
+  const nodes = [el("h2", name), el("p", user.email)];
+  if (company) {
+    const file = el("input"); file.type = "file"; file.accept = "image/*";
+    file.onchange = async () => {
+      const f = file.files[0];
+      if (!f) return;
+      if (f.size > 2e6) return say("Image trop lourde (2 Mo maximum).");
+      const path = user.id + "/" + Date.now();
+      const up = await sb.storage.from("bf-media").upload(path, f, { contentType: f.type });
+      if (up.error) return say("Envoi refusé : " + up.error.message);
+      const url = sb.storage.from("bf-media").getPublicUrl(path).data.publicUrl;
+      const r = await sb.from("companies").update({ logo_url: url }).eq("id", company.id);
+      if (r.error) return say("Erreur : " + r.error.message);
+      company.logo_url = url; await profile(); say("Photo mise à jour.");
+    };
+    const mine = await sb.from("bf_ads").select("*").eq("company_id", company.id).order("created_at", { ascending: false });
+    const text = el("input"); text.type = "text"; text.maxLength = 140; text.placeholder = "Votre publicité (140 caractères)"; text.required = true;
+    const form = el("form"); form.append(text, el("button", "Publier", "btn"));
+    form.onsubmit = async (ev) => {
+      ev.preventDefault();
+      const r = await sb.from("bf_ads").insert({ company_id: company.id, body: text.value.trim() });
+      r.error ? say("Publication refusée : " + r.error.message) : profile();
+    };
+    const rows = ((mine.data) || []).map((x) => {
+      const d = el("div", "", "row-item"); d.append(el("p", x.body), button("Supprimer", async () => { await sb.from("bf_ads").delete().eq("id", x.id); profile(); }, "link-btn"));
+      return d;
+    });
+    nodes.unshift(avatar(company, true));
+    nodes.push(panel("Photo de profil", false, file), panel("Mes publicités (" + rows.length + ")", true, ...rows, form));
+  }
+  nodes.push(button("Se déconnecter", async () => { await sb.auth.signOut(); location.reload(); }, "btn ghost"));
+  show(2, ...nodes);
 }
 
 function paintTheme(dark) {
