@@ -82,6 +82,8 @@
   .slot{padding:10px 14px;border:1.5px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);font-weight:700}
   .slot.on{background:var(--brand);color:var(--brand-ink);border-color:var(--brand)}
   .slot:disabled{opacity:.35;text-decoration:line-through}
+  .method{display:grid;gap:4px;text-align:left}
+  .method small{color:var(--ink-2)}
   .me{justify-self:end;background:var(--brand-soft)}
 </style>
 </head>
@@ -193,6 +195,8 @@ function show(tab, ...nodes) {
 
 // À REMPLIR : coordonnées bancaires affichées aux entreprises (laissez vide tant que ce n’est pas prêt)
 const BANK = { banque: "BRED Madagascar", titulaire: "ANDRIANTSIMBAZAFY TIAVINA MANUEL", iban: "MG46 0000 8000 1605 0015 8650 962", bic: "BFAVMGMGXXX" };
+// Liens de paiement par carte du fournisseur (un par forfait). Vides tant que le compte du fournisseur n’est pas prêt.
+const CHECKOUT = { Starter: "", Business: "", Premium: "", "Équipe": "" };
 const PLANS = [
   ["Starter", 9, ["Réservation en ligne par vos clients, 24h/24", "Créneaux libres automatiques selon vos horaires", "Ajout de rendez-vous à la main", "Services et tableau de bord par date", "Photo de profil et 1 publicité par mois"]],
   ["Business", 19, ["Tout Starter", "Messages avec les clients", "Appels vocaux", "Statistiques et historique", "1 publicité par mois"]],
@@ -358,8 +362,14 @@ async function dashboard() {
       : [el("p", "Les coordonnées bancaires seront bientôt disponibles.")]));
   };
   choice.onchange = showBank; showBank();
-  pay.append(info, choice, payer, phone, ref, el("button", "J’ai fait le virement : envoyer ma demande", "btn"));
+  pay.append(info, payer, phone, ref, el("button", "J’ai fait le virement : envoyer ma demande", "btn"));
   if (!BANK.iban) [...pay.elements].forEach((e) => { e.disabled = true; });
+  const cardBtn = button("", () => {
+    const link = CHECKOUT[choice.value.split("|")[0]];
+    if (!link) return say("Le paiement par carte sera bientôt disponible.");
+    location.href = link + (link.includes("?") ? "&" : "?") + "company_id=" + encodeURIComponent(company.id);
+  }, "row-item method");
+  cardBtn.append(el("strong", "💳 Carte de crédit ou de débit"), el("small", "Visa · Mastercard · renouvelé automatiquement chaque mois"));
   pay.onsubmit = async (ev) => {
     ev.preventDefault();
     const [n, v] = choice.value.split("|");
@@ -420,7 +430,9 @@ async function dashboard() {
   const pSched = panel("Emplois du temps de l’équipe", false, planning.length ? table(["Employé", "Date", "Heure", "Client"], planning) : el("p", "Aucun rendez-vous à venir."));
   const pBk = panel("Rendez-vous à venir (" + bookings.length + ")", !!active, ...(bookings.length ? agenda : [el("p", "Aucun rendez-vous à venir.")]));
   const pSv = panel("Mes services (" + sv.data.length + ")", false, ...sv.data.map((x) => el("p", x.name + " : " + x.price + " (" + x.duration_minutes + " min)")), add);
-  const pSub = panel("Mon abonnement", !active, planCards((n, p) => { choice.value = n + "|" + p; showBank(); say("Forfait " + n + " choisi. Faites le virement puis remplissez la demande."); }), pay);
+  const pSub = panel("Mon abonnement", !active, planCards((n, p) => { choice.value = n + "|" + p; showBank(); say("Forfait " + n + " choisi."); }),
+    el("h3", "Choisissez comment payer"), el("p", "Paiement sécurisé. Vous pouvez changer de moyen de paiement à tout moment.", "sub"), choice, cardBtn,
+    ...(BANK.iban ? [panel("Autre moyen : virement bancaire", false, pay)] : []));
   const cn = field("text", "Nom du client"), cp = field("tel", "Téléphone"), cd = field("date", "Date"), ct = field("time", "Heure");
   const ssel = el("select"); ssel.setAttribute("aria-label", "Service");
   sv.data.forEach((x, i) => ssel.add(new Option(x.name + " (" + x.duration_minutes + " min)", i)));
