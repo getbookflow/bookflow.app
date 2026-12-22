@@ -78,6 +78,10 @@
   .tbl td:first-child{text-transform:capitalize}
   .tbl tfoot td{font-weight:800;background:var(--brand-soft)}
   .day{margin:12px 0 0;padding-bottom:6px;border-bottom:2px solid var(--brand-soft);color:var(--brand);text-transform:capitalize}
+  .slots{display:flex;flex-wrap:wrap;gap:8px}
+  .slot{padding:10px 14px;border:1.5px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);font-weight:700}
+  .slot.on{background:var(--brand);color:var(--brand-ink);border-color:var(--brand)}
+  .slot:disabled{opacity:.35;text-decoration:line-through}
   .me{justify-self:end;background:var(--brand-soft)}
 </style>
 </head>
@@ -157,7 +161,7 @@ async function start(u) {
   user = u; company = null;
   if (!isClient()) {
     const m = u.user_metadata;
-    let r = await sb.from("companies").select("id,name,sector,logo_url").eq("owner_id", u.id).maybeSingle();
+    let r = await sb.from("companies").select("id,name,sector,logo_url,open_time,close_time,open_days").eq("owner_id", u.id).maybeSingle();
     if (!r.error && !r.data) r = await sb.from("companies").insert({ owner_id: u.id, name: m.company_name || "Mon entreprise", sector: m.sector }).select().single();
     if (r.error) return say("Erreur : " + r.error.message);
     company = r.data;
@@ -187,7 +191,7 @@ function show(tab, ...nodes) {
 }
 
 const PLANS = [
-  ["Starter", 9, ["Réservations en ligne", "Gestion des services", "Tableau de bord", "Photo de profil", "1 publicité"]],
+  ["Starter", 9, ["Réservation en ligne par vos clients, 24h/24", "Créneaux libres automatiques selon vos horaires", "Ajout de rendez-vous à la main", "Services et tableau de bord par date", "Photo de profil et 1 publicité"]],
   ["Business", 19, ["Tout Starter", "Messages avec les clients", "Appels vocaux", "Statistiques et historique", "3 publicités"]],
   ["Premium", 39, ["Tout Business", "Publicités illimitées", "Mise en avant ⭐ sur l’accueil", "Rapport mensuel détaillé", "Vidéo publicitaire (bientôt)", "Assistance prioritaire"]]];
 let wanted = null;
@@ -235,6 +239,7 @@ function dayLabel(d) {
   const l = d.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
   return diff === 0 ? "Aujourd’hui · " + l : diff === 1 ? "Demain · " + l : l;
 }
+function back(fn) { return button("← Retour", () => fn(), "link-btn"); }
 function picker(text) {
   const wrap = el("label", "", "picker"), input = el("input"), name = el("span", text), prev = new Image();
   input.type = "file"; input.accept = "image/*"; input.hidden = true; prev.hidden = true; prev.alt = "";
@@ -343,10 +348,46 @@ async function dashboard() {
   const pBk = panel("Rendez-vous à venir (" + bookings.length + ")", !!active, ...(bookings.length ? agenda : [el("p", "Aucun rendez-vous à venir.")]));
   const pSv = panel("Mes services (" + sv.data.length + ")", false, ...sv.data.map((x) => el("p", x.name + " : " + x.price + " (" + x.duration_minutes + " min)")), add);
   const pSub = panel("Mon abonnement", !active, planCards((n, p) => { choice.value = n + "|" + p; say("Forfait " + n + " choisi. Remplissez la demande ci-dessous."); }), pay);
+  const cn = field("text", "Nom du client"), cp = field("tel", "Téléphone"), cd = field("date", "Date"), ct = field("time", "Heure");
+  const ssel = el("select"); ssel.setAttribute("aria-label", "Service");
+  sv.data.forEach((x, i) => ssel.add(new Option(x.name + " (" + x.duration_minutes + " min)", i)));
+  const addBk = el("form"); addBk.append(cn, cp, ssel, cd, ct, el("button", "Ajouter le rendez-vous", "btn"));
+  addBk.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const at = new Date(cd.value + "T" + ct.value);
+    if (isNaN(at) || at <= new Date()) return say("Choisissez une date et une heure futures.");
+    let cust = c.data.find((k) => String(k.name).toLowerCase() === cn.value.trim().toLowerCase());
+    if (!cust) {
+      const r1 = await sb.from("customers").insert({ company_id: company.id, name: cn.value.trim(), phone: cp.value.trim(), email: "" }).select().single();
+      if (r1.error) return say("Erreur : " + r1.error.message);
+      cust = r1.data;
+    }
+    const sv1 = sv.data[ssel.value];
+    const r2 = await sb.from("bookings").insert({ company_id: company.id, customer_id: cust.id, booking_date: at.toISOString(), description: sv1 ? "Service choisi : " + sv1.name + " (" + sv1.duration_minutes + " min)" : "" });
+    r2.error ? say("Rendez-vous refusé (créneau déjà pris ?) : " + r2.error.message) : dashboard();
+  };
+  const pNew = panel("Nouveau rendez-vous", false, addBk);
+  const days = new Set(company.open_days || [1, 2, 3, 4, 5, 6]);
+  const ot = field("time", "Ouverture"), cl = field("time", "Fermeture");
+  ot.value = String(company.open_time || "08:00").slice(0, 5); cl.value = String(company.close_time || "17:00").slice(0, 5);
+  const chips = el("div", "", "slots");
+  ["Dim", "Lun", "Mar", "Mer", "Jeu", "Ven", "Sam"].forEach((n, i) => {
+    const b = button(n, () => { days.has(i) ? days.delete(i) : days.add(i); b.classList.toggle("on", days.has(i)); }, "slot");
+    b.classList.toggle("on", days.has(i)); chips.append(b);
+  });
+  const hf = el("form"); hf.append(el("label", "Jours d’ouverture"), chips, el("label", "Ouverture"), ot, el("label", "Fermeture"), cl, el("button", "Enregistrer les horaires", "btn"));
+  hf.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const upd = { open_time: ot.value, close_time: cl.value, open_days: [...days].sort() };
+    const r = await sb.from("companies").update(upd).eq("id", company.id);
+    if (r.error) return say("Erreur : " + r.error.message);
+    Object.assign(company, upd); say("Horaires enregistrés. Vos clients ne voient que les créneaux libres.");
+  };
+  const pHours = panel("Horaires d’ouverture", false, hf);
   const open = (p) => () => { p.open = true; p.scrollIntoView({ behavior: "smooth" }); };
   const quick = el("div", "", "quick");
-  quick.append(button("➕\nService", open(pSv), ""), button("📣\nPublicité", profile, ""), button("💬\nMessages", inbox, ""), button("💳\nAbonnement", open(pSub), ""));
-  show(0, el("h2", "Tableau de bord"), el("p", company.name + (company.sector ? " · " + company.sector : ""), "sub"), badge, quick, stats, pBk, pSv, ...(biz ? [pStats] : []), ...(tier === "Premium" ? [pRep] : []), pSub);
+  quick.append(button("📅\nRendez-vous", open(pNew), ""), button("➕\nService", open(pSv), ""), button("🕘\nHoraires", open(pHours), ""), button("📣\nPublicité", profile, ""));
+  show(0, el("h2", "Tableau de bord"), el("p", company.name + (company.sector ? " · " + company.sector : ""), "sub"), badge, quick, stats, pBk, pNew, pSv, pHours, ...(biz ? [pStats] : []), ...(tier === "Premium" ? [pRep] : []), pSub);
 }
 
 function avatar(c, big) {
@@ -389,8 +430,8 @@ async function openCompany(c) {
   const head = el("div", "", "company-head"), t = el("div");
   t.append(el("h2", c.name), el("p", c.sector || "", "sub"));
   head.append(avatar(c, true), t);
-  if (!isClient()) return show(3, head, el("p", "Aperçu : voici ce que voient vos clients."));
-  const nodes = [head];
+  if (!isClient()) return show(3, back(search), head, el("p", "Aperçu : voici ce que voient vos clients."));
+  const nodes = [back(search), head];
   if (c.plan === "Business" || c.plan === "Premium") {
     nodes.push(button("💬 Envoyer un message", () => thread(c.id, user.id, c.name)),
       button("📞 Appeler", () => callCompany(c)));
@@ -399,21 +440,44 @@ async function openCompany(c) {
   const { data, error } = await sb.rpc("get_public_company_services", { p_company_id: c.id });
   if (error) return say("Services indisponibles.");
   const form = el("form", "", "card");
-  const service = el("select"), when = el("input"), phone = el("input");
-  service.setAttribute("aria-label", "Service");
-  (data || []).forEach((s) => service.add(new Option(s.service_name + " (" + s.duration_minutes + " min)")));
-  when.type = "datetime-local"; when.setAttribute("aria-label", "Date et heure");
+  const service = el("select"), day = el("input"), phone = el("input"), slots = el("div", "", "slots");
+  let chosen = null;
+  service.setAttribute("aria-label", "Service"); day.setAttribute("aria-label", "Date");
+  (data || []).forEach((x, i) => service.add(new Option(x.service_name + " (" + x.duration_minutes + " min)", i)));
+  day.type = "date"; day.min = new Date().toLocaleDateString("sv-SE");
   phone.type = "tel"; phone.placeholder = "Votre téléphone";
-  service.required = when.required = phone.required = true;
-  form.append(el("h3", "Prendre rendez-vous"), service, when, phone, el("button", "Confirmer ma réservation", "btn"));
+  service.required = day.required = phone.required = true;
+  const hoursRes = await sb.rpc("get_company_hours", { cid: c.id });
+  const hrs = (hoursRes.data && hoursRes.data[0]) || { open_time: "08:00", close_time: "17:00", open_days: [1, 2, 3, 4, 5, 6] };
+  const loadSlots = async () => {
+    chosen = null; slots.replaceChildren();
+    if (!day.value || !data || !data.length) return;
+    const step = Math.max(15, data[service.value].duration_minutes), d0 = new Date(day.value + "T00:00");
+    if (!hrs.open_days.includes(d0.getDay())) return slots.append(el("p", "L’entreprise est fermée ce jour-là."));
+    const d1 = new Date(d0); d1.setDate(d1.getDate() + 1);
+    const taken = await sb.rpc("get_taken_slots", { cid: c.id, t_from: d0.toISOString(), t_to: d1.toISOString() });
+    const busy = (taken.data || []).map((x) => new Date(x.booking_date).getTime());
+    const [oh, om] = hrs.open_time.split(":").map(Number), [ch, cm] = hrs.close_time.split(":").map(Number);
+    for (let m = oh * 60 + om; m + step <= ch * 60 + cm; m += step) {
+      const t = new Date(d0); t.setMinutes(m);
+      const b = button(t.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }), () => {
+        chosen = t; [...slots.children].forEach((x) => x.classList.remove("on")); b.classList.add("on");
+      }, "slot");
+      b.disabled = t <= new Date() || busy.some((x) => Math.abs(x - t.getTime()) < step * 60000);
+      slots.append(b);
+    }
+    if (!slots.children.length) slots.append(el("p", "Aucun créneau ce jour-là."));
+  };
+  service.onchange = day.onchange = loadSlots;
+  form.append(el("h3", "Prendre rendez-vous"), service, day, el("label", "Créneaux disponibles"), slots, phone, el("button", "Confirmer ma réservation", "btn"));
   form.onsubmit = async (ev) => {
     ev.preventDefault();
-    const date = new Date(when.value);
-    if (date <= new Date()) return say("Choisissez une date future.");
+    if (!chosen) return say("Choisissez un créneau disponible.");
     const send = form.lastChild; send.disabled = true;
-    const r = await sb.rpc("create_client_booking", { p_company_id: c.id, p_phone: phone.value, p_booking_date: date.toISOString(), p_description: "Service choisi : " + service.value });
+    const r = await sb.rpc("create_client_booking", { p_company_id: c.id, p_phone: phone.value, p_booking_date: chosen.toISOString(), p_description: "Service choisi : " + service.selectedOptions[0].text });
     send.disabled = false;
-    say(r.error ? "Réservation impossible (créneau peut-être déjà pris)." : "Réservation envoyée à l’entreprise.");
+    say(r.error ? "Ce créneau vient d’être pris. Choisissez-en un autre." : "✅ Rendez-vous réservé le " + chosen.toLocaleString("fr-FR", { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }));
+    if (!r.error) loadSlots();
   };
   nodes.push(form);
   show(0, ...nodes);
@@ -453,7 +517,7 @@ async function thread(companyId, clientId, title) {
     if (r.error) return say("Envoi refusé : " + r.error.message);
     thread(companyId, clientId, title);
   }, "btn");
-  show(1, el("h2", title), ...data.map((m) => el("p", m.body, "row-item" + (m.from_company !== isClient() ? " me" : ""))), input, send);
+  show(1, back(inbox), el("h2", title), ...data.map((m) => el("p", m.body, "row-item" + (m.from_company !== isClient() ? " me" : ""))), input, send);
 }
 
 async function profile() {
