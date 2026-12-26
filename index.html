@@ -209,9 +209,17 @@ function show(tab, ...nodes) {
 }
 
 // À REMPLIR : coordonnées bancaires affichées aux entreprises (laissez vide tant que ce n’est pas prêt)
-const BANK = { banque: "BRED Madagascar", titulaire: "ANDRIANTSIMBAZAFY TIAVINA MANUEL", iban: "MG46 0000 8000 1605 0015 8650 962", bic: "BFAVMGMGXXX" };
+const BANK = { iban: "MG46 0000 8000 1605 0015 8650 962", bic: "BFAVMGMGXXX" };
 // Liens de paiement par carte du fournisseur (un par forfait). Vides tant que le compte du fournisseur n’est pas prêt.
 const CHECKOUT = { Starter: "", Business: "", Premium: "", "Équipe": "" };
+const SERVICE_PRESETS = {
+  "Hôtel": [["Chambre simple (1 nuit)", 1440], ["Chambre double (1 nuit)", 1440], ["Suite (1 nuit)", 1440], ["Salle de réunion", 240], ["Petit-déjeuner", 60]],
+  "Médecin": [["Consultation générale", 30], ["Consultation de suivi", 20], ["Visite à domicile", 60], ["Certificat médical", 15], ["Vaccination", 15]],
+  "Barbier / coiffure": [["Coupe homme", 30], ["Coupe + barbe", 45], ["Taille de barbe", 20], ["Coupe femme", 45], ["Coloration", 90], ["Brushing / soin", 40]],
+  "Aide sociale": [["Entretien d’accueil", 30], ["Accompagnement administratif", 45], ["Suivi social", 40], ["Retrait d’aide alimentaire", 15]]
+};
+const fmtDur = (m) => m >= 1440 && m % 1440 === 0 ? (m / 1440) + (m === 1440 ? " nuit" : " nuits")
+  : m >= 60 ? Math.floor(m / 60) + " h" + (m % 60 ? " " + String(m % 60).padStart(2, "0") : "") : m + " min";
 const PLANS = [
   ["Starter", 9, ["Réservation en ligne par vos clients, 24h/24", "Créneaux libres automatiques selon vos horaires", "Ajout de rendez-vous à la main", "Services et tableau de bord par date", "Photo de profil et 1 publicité par mois"]],
   ["Business", 19, ["Tout Starter", "Messages avec les clients", "Appels vocaux", "Statistiques et historique", "1 publicité par mois"]],
@@ -250,7 +258,7 @@ function table(head, rows, foot) {
   const wrap = el("div", "", "tbl-wrap"), t = el("table", "", "tbl"), tr = el("tr"), body = el("tbody");
   head.forEach((h) => tr.append(el("th", h)));
   t.append(el("thead")); t.firstChild.append(tr);
-  rows.forEach((r) => { const row = el("tr"); r.forEach((v) => row.append(el("td", String(v)))); body.append(row); });
+  rows.forEach((r) => { const row = el("tr"); r.forEach((v) => { const td = el("td"); if (v instanceof Node) td.append(v); else td.textContent = String(v); row.append(td); }); body.append(row); });
   t.append(body);
   if (foot) { const f = el("tfoot"), row = el("tr"); foot.forEach((v) => row.append(el("td", String(v)))); f.append(row); t.append(f); }
   wrap.append(t);
@@ -293,7 +301,7 @@ function transferScreen(n, v, backFn) {
     f.reset(); say("Demande envoyée. Votre paiement sera vérifié.");
   };
   const box = el("div", "", "row-item");
-  box.append(el("p", "Banque : " + BANK.banque), el("p", "Titulaire : " + BANK.titulaire), el("p", "IBAN : " + BANK.iban), el("p", "BIC / SWIFT : " + BANK.bic),
+  box.append(el("p", "IBAN : " + BANK.iban), el("p", "BIC / SWIFT : " + BANK.bic),
     el("p", "Montant : " + v + " USD (forfait " + n + ")"), el("p", "Motif à indiquer : " + motif));
   show(0, button("‹ Changer de mode de paiement", backFn, "link-btn"), el("h2", "Virement bancaire"), box, f);
 }
@@ -406,15 +414,25 @@ async function dashboard() {
     if (card.dataset.day !== lastDay) { lastDay = card.dataset.day; agenda.push(el("h4", card.dataset.label, "day")); }
     agenda.push(card);
   });
+  const presets = SERVICE_PRESETS[company.sector] || [];
+  const model = el("select"); model.setAttribute("aria-label", "Modèle de service");
+  model.add(new Option("Service personnalisé", "")); presets.forEach((p, i) => model.add(new Option(p[0], String(i))));
   const name = field("text", "Nom du service"), price = field("number", "Prix"), time = field("number", "Durée en minutes");
-  price.min = 0; price.step = "0.01"; time.min = 1;
-  const add = el("form");
-  add.append(name, price, time, el("button", "Ajouter le service", "btn"));
+  price.min = 0; price.step = "0.01"; time.min = 1; time.value = 30;
+  model.onchange = () => { const p = presets[model.value]; if (p) { name.value = p[0]; time.value = p[1]; } };
+  const add = el("form"); add.hidden = true;
+  add.append(el("label", "Services proposés pour votre branche" + (company.sector ? " (" + company.sector + ")" : "")), model, name, price, time, el("button", "Enregistrer le service", "btn"));
   add.onsubmit = async (ev) => {
     ev.preventDefault();
     const r = await sb.from("company_services").insert({ company_id: company.id, name: name.value.trim(), price: Number(price.value), duration_minutes: Number(time.value) });
     r.error ? say("Ajout refusé : " + r.error.message) : dashboard();
   };
+  const addBtn = button("➕ Ajouter un service", () => { add.hidden = !add.hidden; }, "btn");
+  const svRows = sv.data.map((x) => [x.name, x.price, fmtDur(x.duration_minutes), button("Supprimer", async () => {
+    if (!confirm("Supprimer ce service ?")) return;
+    const r = await sb.from("company_services").delete().eq("id", x.id).eq("company_id", company.id);
+    r.error ? say("Erreur : " + r.error.message) : dashboard();
+  }, "link-btn")]);
 
   const choice = el("select"); choice.setAttribute("aria-label", "Forfait");
   PLANS.forEach(([n, v]) => choice.add(new Option(n + ", " + v + " USD par mois", n + "|" + v)));
@@ -424,7 +442,7 @@ async function dashboard() {
   const showBank = () => {
     const [n, v] = choice.value.split("|");
     info.replaceChildren(el("strong", "Paiement par virement bancaire"), ...(BANK.iban ? [
-      el("p", "Banque : " + BANK.banque), el("p", "Titulaire : " + BANK.titulaire), el("p", "IBAN : " + BANK.iban), el("p", "BIC / SWIFT : " + BANK.bic),
+      el("p", "IBAN : " + BANK.iban), el("p", "BIC / SWIFT : " + BANK.bic),
       el("p", "Montant : " + v + " USD (forfait " + n + ")"), el("p", "Motif à indiquer : " + motif)]
       : [el("p", "Les coordonnées bancaires seront bientôt disponibles.")]));
   };
@@ -496,11 +514,11 @@ async function dashboard() {
     .sort((p, q) => String(p[0]).localeCompare(q[0]));
   const pSched = panel("Emplois du temps de l’équipe", false, planning.length ? table(["Employé", "Date", "Heure", "Client"], planning) : el("p", "Aucun rendez-vous à venir."));
   const pBk = panel("Rendez-vous à venir (" + bookings.length + ")", !!active, ...(bookings.length ? agenda : [el("p", "Aucun rendez-vous à venir.")]));
-  const pSv = panel("Mes services (" + sv.data.length + ")", false, ...sv.data.map((x) => el("p", x.name + " : " + x.price + " (" + x.duration_minutes + " min)")), add);
+  const pSv = panel("Mes services (" + sv.data.length + ")", false, sv.data.length ? table(["Service", "Prix", "Durée", ""], svRows) : el("p", "Aucun service. Ajoutez-en pour que vos clients puissent réserver.", "sub"), addBtn, add);
   const pSub = panel("Mon abonnement", !active, planCards((n, p) => payFlow(n, p)));
   const cn = field("text", "Nom du client"), cp = field("tel", "Téléphone"), cd = field("date", "Date"), ct = field("time", "Heure");
   const ssel = el("select"); ssel.setAttribute("aria-label", "Service");
-  sv.data.forEach((x, i) => ssel.add(new Option(x.name + " (" + x.duration_minutes + " min)", i)));
+  sv.data.forEach((x, i) => ssel.add(new Option(x.name + " (" + fmtDur(x.duration_minutes) + ")", i)));
   const addBk = el("form"); addBk.append(cn, cp, ssel, cd, ct, el("button", "Ajouter le rendez-vous", "btn"));
   addBk.onsubmit = async (ev) => {
     ev.preventDefault();
@@ -513,7 +531,7 @@ async function dashboard() {
       cust = r1.data;
     }
     const sv1 = sv.data[ssel.value];
-    const r2 = await sb.from("bookings").insert({ company_id: company.id, customer_id: cust.id, booking_date: at.toISOString(), description: sv1 ? "Service choisi : " + sv1.name + " (" + sv1.duration_minutes + " min)" : "" });
+    const r2 = await sb.from("bookings").insert({ company_id: company.id, customer_id: cust.id, booking_date: at.toISOString(), description: sv1 ? "Service choisi : " + sv1.name + " (" + fmtDur(sv1.duration_minutes) + ")" : "" });
     r2.error ? say("Rendez-vous refusé (créneau déjà pris ?) : " + r2.error.message) : dashboard();
   };
   const pNew = panel("Nouveau rendez-vous", false, addBk);
@@ -536,7 +554,7 @@ async function dashboard() {
   const pHours = panel("Horaires d’ouverture", false, hf);
   const open = (p) => () => { p.open = true; p.scrollIntoView({ behavior: "smooth" }); };
   const quick = el("div", "", "quick");
-  quick.append(button("📅\nRendez-vous", open(pNew), ""), button("➕\nService", open(pSv), ""), button("🕘\nHoraires", open(pHours), ""), button("📣\nPublicité", profile, ""));
+  quick.append(button("📅\nRendez-vous", open(pNew), ""), button("➕\nService", () => { add.hidden = false; open(pSv)(); }, ""), button("🕘\nHoraires", open(pHours), ""), button("📣\nPublicité", profile, ""));
   const locked = !active && !isAdmin;
   $("tabs").hidden = locked;
   if (locked) {
@@ -611,7 +629,7 @@ async function openCompany(c) {
   const service = el("select"), day = el("input"), phone = el("input"), slots = el("div", "", "slots");
   let chosen = null;
   service.setAttribute("aria-label", "Service"); day.setAttribute("aria-label", "Date");
-  (data || []).forEach((x, i) => service.add(new Option(x.service_name + " (" + x.duration_minutes + " min)", i)));
+  (data || []).forEach((x, i) => service.add(new Option(x.service_name + " (" + fmtDur(x.duration_minutes) + ")", i)));
   day.type = "date"; day.min = new Date().toLocaleDateString("sv-SE");
   phone.type = "tel"; phone.placeholder = "Votre téléphone";
   service.required = day.required = phone.required = true;
@@ -620,12 +638,13 @@ async function openCompany(c) {
   const loadSlots = async () => {
     chosen = null; slots.replaceChildren();
     if (!day.value || !data || !data.length) return;
-    const step = Math.max(15, data[service.value].duration_minutes), d0 = new Date(day.value + "T00:00");
+    let step = Math.max(15, data[service.value].duration_minutes); const d0 = new Date(day.value + "T00:00");
     if (!hrs.open_days.includes(d0.getDay())) return slots.append(el("p", "L’entreprise est fermée ce jour-là."));
     const d1 = new Date(d0); d1.setDate(d1.getDate() + 1);
     const taken = await sb.rpc("get_taken_slots", { cid: c.id, t_from: d0.toISOString(), t_to: d1.toISOString() });
     const busy = (taken.data || []).map((x) => new Date(x.booking_date).getTime());
     const [oh, om] = hrs.open_time.split(":").map(Number), [ch, cm] = hrs.close_time.split(":").map(Number);
+    step = Math.min(step, Math.max(15, (ch * 60 + cm) - (oh * 60 + om)));
     for (let m = oh * 60 + om; m + step <= ch * 60 + cm; m += step) {
       const t = new Date(d0); t.setMinutes(m);
       const b = button(t.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }), () => {
