@@ -290,7 +290,7 @@ function logos() {
   row.append(el("span", "VISA", "logo"), mc, el("span", "AMEX", "logo amex"));
   return row;
 }
-function transferScreen(n, v, backFn) {
+function transferScreen(n, v, backFn, label) {
   const motif = "BOOKFLOW " + String(company.id).slice(0, 8).toUpperCase();
   const payer = field("text", "Nom du titulaire du compte qui paie"), phone = field("tel", "Votre téléphone"), ref = field("text", "Référence du virement");
   const f = el("form"); f.append(payer, phone, ref, el("button", "J’ai fait le virement : envoyer ma demande", "btn"));
@@ -303,11 +303,14 @@ function transferScreen(n, v, backFn) {
   const box = el("div", "", "row-item");
   box.append(el("p", "IBAN : " + BANK.iban), el("p", "BIC / SWIFT : " + BANK.bic),
     el("p", "Montant : " + v + " USD (forfait " + n + ")"), el("p", "Motif à indiquer : " + motif));
-  show(0, button("‹ Changer de mode de paiement", backFn, "link-btn"), el("h2", "Virement bancaire"), box, f);
+  show(0, button(label || "‹ Changer de mode de paiement", backFn, "link-btn"), el("h2", "Virement bancaire"),
+    el("p", "Faites le virement, puis envoyez votre demande. Votre abonnement sera activé après vérification.", "sub"), box, f, button("Se déconnecter", logout, "link-btn"));
 }
 function payFlow(n, v) {
   const out = () => { wanted = null; dashboard(); };
   const methods = () => {
+    if (!CHECKOUT[n]) return BANK.iban ? transferScreen(n, v, out, "‹ Changer de forfait")
+      : show(0, el("h2", "Paiement bientôt disponible"), el("p", "Revenez dans quelques instants.", "sub"), button("← Changer de forfait", out, "link-btn"));
     const card = button("", () => cardStep(), "method big"), t = el("div");
     t.append(el("span", "Carte de crédit ou de débit"), logos());
     card.append(t, el("b", "›"));
