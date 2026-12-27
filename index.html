@@ -148,6 +148,23 @@
   .quick button{padding:9px 2px;gap:3px;border-radius:14px;font-size:.66rem;min-width:0;overflow:hidden}
   .quick button svg{width:20px;height:20px}
   .stat{padding:9px 8px}.stat h3{font-size:1.05rem;margin-top:4px}
+  #view{grid-template-columns:minmax(0,1fr)}
+  .company-head>div,.profile-hero>*{min-width:0;max-width:100%}
+  .profile-hero .sub,.company-head .sub{overflow-wrap:anywhere}
+  .profile-hero{display:grid;justify-items:center;gap:4px;text-align:center}
+  .profile-cover{width:100%;height:96px;border-radius:20px;background:linear-gradient(135deg,#0F1E3D,#2457E6 70%,#7FA2FF)}
+  .profile-hero .avatar{width:96px;height:96px;font-size:2.3rem;margin-top:-48px;border:4px solid var(--paper)}
+  .profile-hero h2{margin-top:8px}.profile-hero .sub{margin:0}.profile-hero .badge{justify-self:center}
+  .tabs button{position:relative}
+  .nb{position:absolute;top:2px;left:calc(50% + 4px);min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:#E5484D;color:#fff;font-size:.65rem;font-weight:800;font-style:normal;display:grid;place-items:center}
+  #notif{position:fixed;top:calc(70px + env(safe-area-inset-top,0px));left:12px;right:12px;z-index:30;display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:16px;background:var(--surface);border:1px solid var(--line);box-shadow:0 14px 30px -14px rgba(15,30,61,.6);max-width:696px;margin:0 auto}
+  #notif .mi{width:34px;height:34px}#notif small{flex:none;color:var(--ink-2);font-weight:700}
+  .notif-text{flex:1;min-width:0;overflow:hidden;white-space:nowrap;cursor:pointer;font-weight:700;font-size:.88rem}
+  .notif-text span{display:inline-block;padding-left:100%;animation:marq 12s linear infinite}
+  @keyframes marq{to{transform:translateX(-100%)}}
+  @media (prefers-reduced-motion:reduce){.notif-text span{animation:none;padding-left:0}}
+  .nb-btn{flex:none;width:30px;height:30px;border-radius:50%;border:0;background:var(--paper);color:var(--ink);font-size:1.1rem;line-height:1}
+  body.in-chat #notif{display:none}
   .me{justify-self:end;background:var(--brand-soft)}
 </style>
 </head>
@@ -156,6 +173,7 @@
   <strong class="brand">BookFlow<i>.</i></strong>
   <div class="settings"><button type="button" class="ghost-btn" id="theme" aria-label="Thème clair ou sombre">🌙</button><button type="button" class="ghost-btn" id="gear" aria-label="Paramètres" hidden></button><button class="ghost-btn" id="bell" hidden>🔔 <span id="count">0</span></button></div>
 </header>
+<div id="notif" hidden></div>
 <main class="page">
   <section id="hero" class="hero"><h1>Tous vos rendez-vous, au même endroit.</h1><p>Clients et entreprises au même endroit : recherche, réservation, messages et appels.</p>
     <button type="button" class="ghost-btn" id="installBtn" hidden style="margin-top:14px">Installer l’application</button></section>
@@ -248,11 +266,19 @@ async function start(u) {
     tab("user", "Profil", profile));
   channel = sb.channel("msg-" + u.id).on("postgres_changes", { event: "INSERT", schema: "public", table: "bf_messages" }, (p) => {
     if (openThread && p.new.company_id === openThread[0] && p.new.client_id === openThread[1]) thread(...openThread, true);
-    else if (p.new.from_company === isClient()) $("count").textContent = ++unread;
+    else if (p.new.from_company === isClient()) { unread++; updBadges(); pushNotif("message", ((isClient() ? p.new.company_name : p.new.client_name) || "Contact") + " : " + p.new.body); }
   }).subscribe();
   if (company) {
     const home = tab("home", "Accueil", search); home.style.order = -1; $("tabs").append(home);
     listenCalls();
+    sb.channel("bk-" + company.id).on("postgres_changes", { event: "INSERT", schema: "public", table: "bookings", filter: "company_id=eq." + company.id }, async (p) => {
+      const b = p.new; if (!b.client_user_id) return;
+      const r = await sb.from("customers").select("name").eq("id", b.customer_id).maybeSingle();
+      const when = new Date(b.booking_date).toLocaleString("fr-FR", { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+      const service = String(b.description || "").split("\n")[0].replace("Service choisi : ", "");
+      newBk++; updBadges();
+      pushNotif("rdv", "Nouvelle réservation · " + ((r.data && r.data.name) || "Un client") + " · " + when + (service ? " · " + service : ""));
+    }).subscribe();
     const a = await sb.from("bookflow_admins").select("user_id").eq("user_id", u.id).maybeSingle();
     isAdmin = !!a.data;
     if (a.data) $("tabs").append(tab("shield", "Admin", adminView));
@@ -260,6 +286,30 @@ async function start(u) {
   isClient() ? search() : dashboard();
 }
 
+function badge(i, n) {
+  const b = $("tabs").children[i]; if (!b) return;
+  let x = b.querySelector(".nb");
+  if (!n) { if (x) x.remove(); return; }
+  if (!x) { x = el("i", "", "nb"); b.append(x); }
+  x.textContent = n > 9 ? "9+" : String(n);
+}
+function updBadges() { $("count").textContent = unread; badge(1, unread); if (company) badge(0, newBk); }
+function renderNotif() {
+  const box = $("notif");
+  if (!notifs.length) { box.hidden = true; return; }
+  ni = Math.min(ni, notifs.length - 1);
+  const n = notifs[ni], t = el("div", "", "notif-text"), mi = el("span", "", "mi");
+  t.append(el("span", n.text));
+  t.onclick = () => { notifs.splice(ni, 1); ni = 0; renderNotif(); n.kind === "message" ? inbox() : dashboard(); };
+  mi.innerHTML = svg(n.kind === "message" ? "chat" : "calendar", 18);
+  const go = (d) => () => { ni = (ni + d + notifs.length) % notifs.length; renderNotif(); };
+  box.replaceChildren(mi, t, el("small", (ni + 1) + "/" + notifs.length), button("‹", go(-1), "nb-btn"), button("›", go(1), "nb-btn"), button("×", () => { notifs.length = 0; renderNotif(); }, "nb-btn"));
+  box.hidden = false;
+}
+function pushNotif(kind, text) {
+  notifs.unshift({ kind, text }); ni = 0; renderNotif();
+  if (ringOn()) { unlockAudio(); if (actx) { beep(880, 0, 0.15); beep(1175, 0.18, 0.2); } }
+}
 function spin() { clearBusy(); document.body.classList.remove("in-chat"); $("view").replaceChildren(el("div", "", "spinner")); }
 function show(tab, ...nodes) {
   say(""); clearBusy(); openThread = null; document.body.classList.remove("in-chat");
@@ -352,7 +402,7 @@ function dayLabel(d) {
   const l = d.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
   return diff === 0 ? "Aujourd’hui · " + l : diff === 1 ? "Demain · " + l : l;
 }
-let isAdmin = false, openThread = null;
+let isAdmin = false, openThread = null, notifs = [], ni = 0, newBk = 0;
 const isBiz = (p) => ["Business", "Premium", "Équipe"].includes(p);
 const isPrem = (p) => p === "Premium" || p === "Équipe";
 async function logout() { spin(); await sb.auth.signOut(); location.reload(); }
@@ -503,7 +553,7 @@ function panel(title, open, ...nodes) {
 }
 
 async function dashboard() {
-  spin();
+  spin(); newBk = 0; updBadges();
   const from = new Date(); from.setHours(0, 0, 0, 0);
   const mine = (t) => sb.from(t).select("*").eq("company_id", company.id);
   const [b, c, sv, sub, em] = await Promise.all([
@@ -754,9 +804,8 @@ async function openCompany(c) {
   spin();
   const [pr, fd, rv, hb] = await Promise.all([sb.rpc("get_company_profile", { cid: c.id }), sb.rpc("get_company_ads", { cid: c.id }), sb.from("bf_reviews").select("*").eq("company_id", c.id).order("created_at", { ascending: false }), isClient() ? sb.rpc("has_booking", { cid: c.id }) : Promise.resolve({})]);
   const p = (pr.data && pr.data[0]) || {};
-  const head = el("div", "", "company-head"), t = el("div");
-  t.append(el("h2", c.name), el("p", c.sector || "", "sub"));
-  head.append(avatar({ name: c.name, logo_url: p.logo_url || c.logo_url }, true), t);
+  const head = el("div", "", "profile-hero");
+  head.append(el("div", "", "profile-cover"), avatar({ name: c.name, logo_url: p.logo_url || c.logo_url }, true), el("h2", c.name), el("p", c.sector || "", "sub"));
   const bio = el("p", p.bio || "Cette entreprise n’a pas encore ajouté de présentation.", p.bio ? "" : "sub");
   const posts = ((fd.data) || []).map((x) => postCard(x, { name: c.name, logo_url: p.logo_url || c.logo_url }));
   const feedNodes = [el("h3", "Actualités"), ...(posts.length ? posts : [el("p", "Aucune actualité pour le moment.", "sub")])];
@@ -832,7 +881,7 @@ async function openCompany(c) {
 
 async function inbox() {
   spin();
-  unread = 0; $("count").textContent = 0;
+  unread = 0; updBadges();
   let q = sb.from("bf_messages").select("*").order("created_at", { ascending: false });
   q = isClient() ? q.eq("client_id", user.id) : q.eq("company_id", company.id);
   const { data, error } = await q;
@@ -888,9 +937,9 @@ async function profile() {
   const rv = isClient()
     ? await sb.from("bf_reviews").select("*", { count: "exact", head: true }).eq("user_id", user.id)
     : await sb.from("bf_reviews").select("stars").eq("company_id", company.id);
-  const hero = el("div", "", "company-head"), ht = el("div"), tiles = el("div", "", "stats");
-  ht.append(el("h2", name), el("p", user.email, "sub"), el("span", isClient() ? "Compte client" : "Entreprise" + (company.sector ? " · " + company.sector : ""), "badge"));
-  hero.append(avatar(isClient() ? { name } : company, true), ht);
+  const hero = el("div", "", "profile-hero"), tiles = el("div", "", "stats");
+  hero.append(el("div", "", "profile-cover"), avatar(isClient() ? { name } : company, true), el("h2", name), el("p", user.email, "sub"),
+    el("span", isClient() ? "Compte client" : "Entreprise" + (company.sector ? " · " + company.sector : ""), "badge"));
   const tile = (l, v) => { const d = el("div", "", "stat"); d.append(el("p", l), el("h3", String(v))); tiles.append(d); };
   if (isClient()) { tile("Avis donnés", rv.count || 0); tile("Membre depuis", new Date(user.created_at).toLocaleDateString("fr-FR", { month: "short", year: "numeric" })); }
   else { const l = rv.data || []; tile("Note moyenne", l.length ? (l.reduce((a, r) => a + r.stars, 0) / l.length).toFixed(1) + " ★" : "—"); tile("Avis reçus", l.length); }
