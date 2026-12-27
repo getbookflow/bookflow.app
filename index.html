@@ -99,6 +99,31 @@
   .summary small{display:block;color:var(--ink-2)}
   .consent{display:flex;gap:12px;align-items:center;font-weight:700}
   .consent input{width:22px;height:22px}
+  #callUI{top:0;left:0;right:0;bottom:0;border-radius:0;align-content:center;justify-items:center;gap:12px;padding:24px;background:linear-gradient(160deg,#0F1E3D,#1d3f9e);text-align:center}
+  #callUI .avatar{width:110px;height:110px;font-size:2.6rem;margin-bottom:8px}
+  #callUI h2{font-size:1.6rem}.call-status{color:#C4D0EA;font-variant-numeric:tabular-nums}
+  .call-actions{display:flex;gap:28px;margin-top:36px}
+  .rbw{display:grid;justify-items:center;gap:8px;font-size:.78rem}
+  .rb{width:68px;height:68px;border-radius:50%;border:0;display:grid;place-items:center;color:#fff;background:rgba(255,255,255,.2)}
+  .rb.red{background:#E5484D}.rb.green{background:#2EB67D}.rb.off{background:#fff;color:#0F1E3D}
+  .post{background:var(--surface);border:1px solid var(--line);border-radius:18px;overflow:hidden;box-shadow:0 10px 28px -20px rgba(15,30,61,.5)}
+  .post-head{display:flex;gap:10px;align-items:center;padding:12px 14px}
+  .post-head .avatar{width:38px;height:38px;font-size:.9rem}.post-head small{display:block;color:var(--ink-2)}
+  .post-media{width:100%;max-height:320px;object-fit:cover;display:block}
+  .post-body{padding:12px 14px 16px}
+  .stars-pick{display:flex;gap:6px}.star{font-size:2rem;line-height:1;background:none;border:0;color:#F5B301}
+  .chat-head{position:sticky;top:64px;z-index:5;display:flex;align-items:center;gap:12px;padding:10px 4px;background:var(--paper)}
+  .chat-back{font-size:2rem;line-height:1;background:none;border:0;color:var(--brand);padding:0 8px}
+  .chat{display:grid;gap:6px;padding-bottom:90px}
+  .chat-day{justify-self:center;margin:10px 0 4px;padding:3px 12px;border-radius:999px;background:var(--brand-soft);color:var(--ink-2);font-size:.75rem;font-weight:700;text-transform:capitalize}
+  .bubble{max-width:80%;padding:9px 12px 6px;border-radius:18px 18px 18px 4px;background:var(--surface);border:1px solid var(--line);overflow-wrap:anywhere}
+  .bubble small{display:block;text-align:right;font-size:.68rem;opacity:.65;margin-top:2px}
+  .bubble.mine{justify-self:end;border-radius:18px 18px 4px 18px;background:var(--brand);border-color:var(--brand);color:var(--brand-ink)}
+  .composer{position:fixed;left:12px;right:12px;bottom:calc(88px + env(safe-area-inset-bottom,0px));z-index:15;display:flex;gap:8px;padding:8px;border-radius:26px;background:var(--surface);border:1px solid var(--line);box-shadow:0 12px 30px -16px rgba(15,30,61,.6)}
+  .composer input{border:0;min-height:44px;background:transparent}
+  .send{flex:none;width:46px;height:46px;border-radius:50%;border:0;background:var(--brand);color:var(--brand-ink);display:grid;place-items:center}
+  .chat-row{display:flex;align-items:center;gap:12px}.chat-row>div{flex:1;min-width:0}
+  .chat-row small{display:block;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.chat-row .chat-time{flex:none}
   .me{justify-self:end;background:var(--brand-soft)}
 </style>
 </head>
@@ -190,7 +215,8 @@ async function start(u) {
     tab("chat", "Messages", inbox),
     tab("user", "Profil", profile));
   channel = sb.channel("msg-" + u.id).on("postgres_changes", { event: "INSERT", schema: "public", table: "bf_messages" }, (p) => {
-    if (p.new.from_company === isClient()) $("count").textContent = ++unread;
+    if (openThread && p.new.company_id === openThread[0] && p.new.client_id === openThread[1]) thread(...openThread);
+    else if (p.new.from_company === isClient()) $("count").textContent = ++unread;
   }).subscribe();
   if (company) {
     const home = tab("home", "Accueil", search); home.style.order = -1; $("tabs").append(home);
@@ -203,7 +229,7 @@ async function start(u) {
 }
 
 function show(tab, ...nodes) {
-  say("");
+  say(""); openThread = null;
   [...$("tabs").children].forEach((b, i) => b.classList.toggle("on", i === tab));
   $("view").replaceChildren(...nodes);
 }
@@ -248,7 +274,25 @@ const ICONS = {
   chart: '<path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/>',
   chat: '<path d="M21 12a8 8 0 0 1-11.5 7.2L4 20l1-4.5A8 8 0 1 1 21 12z"/>',
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
-  shield: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/>'};
+  shield: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/>',
+  phone: '<path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/>',
+  mic: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/>',
+  calendar: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  megaphone: '<path d="M3 11v2a1 1 0 0 0 1 1h3l7 4V6L7 10H4a1 1 0 0 0-1 1zM18 8a5 5 0 0 1 0 8"/>',
+  send: '<path d="M22 2L11 13M22 2l-7 20-4-9-9-4z"/>',
+  bell: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>'};
+ICONS.phoneoff = '<g transform="rotate(135 12 12)">' + ICONS.phone + "</g>";
+const svg = (n, sz) => '<svg viewBox="0 0 24 24" width="' + (sz || 24) + '" height="' + (sz || 24) + '" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + ICONS[n] + "</svg>";
+$("bell").innerHTML = svg("bell", 20) + ' <span id="count">0</span>';
+function roundBtn(icon, label, cls, fn) {
+  const w = el("div", "", "rbw"), b = button("", fn, "rb " + cls), l = el("span", label);
+  b.innerHTML = svg(icon, 28); w.append(b, l); w.b = b; w.l = l;
+  return w;
+}
 function tab(icon, label, fn) {
   const b = button("", fn, "");
   b.innerHTML = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + ICONS[icon] + "</svg><span>" + label + "</span>";
@@ -270,7 +314,7 @@ function dayLabel(d) {
   const l = d.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
   return diff === 0 ? "Aujourd’hui · " + l : diff === 1 ? "Demain · " + l : l;
 }
-let isAdmin = false;
+let isAdmin = false, openThread = null;
 const isBiz = (p) => ["Business", "Premium", "Équipe"].includes(p);
 const isPrem = (p) => p === "Premium" || p === "Équipe";
 async function logout() { await sb.auth.signOut(); location.reload(); }
@@ -338,6 +382,14 @@ function payFlow(n, v) {
     show(0, button("‹ Changer de mode de paiement", methods, "link-btn"), el("p", "Étape 3 sur 3", "step"), el("h2", "Configurez votre carte de paiement"), logos(), frame, sum, terms, lab, go);
   };
   methods();
+}
+function postCard(x, who) {
+  const d = el("article", "", "post"), h = el("div", "", "post-head"), t = el("div");
+  t.append(el("strong", who.name), el("small", new Date(x.created_at).toLocaleDateString("fr-FR", { day: "numeric", month: "long" })));
+  h.append(avatar(who), t); d.append(h);
+  const m = adMedia(x); if (m) { m.className = "post-media"; d.append(m); }
+  d.append(el("p", x.body, "post-body"));
+  return d;
 }
 function back(fn) { return button("← Retour", () => fn(), "link-btn"); }
 function picker(text, accept) {
@@ -557,7 +609,7 @@ async function dashboard() {
   const pHours = panel("Horaires d’ouverture", false, hf);
   const open = (p) => () => { p.open = true; p.scrollIntoView({ behavior: "smooth" }); };
   const quick = el("div", "", "quick");
-  quick.append(button("📅\nRendez-vous", open(pNew), ""), button("➕\nService", () => { add.hidden = false; open(pSv)(); }, ""), button("🕘\nHoraires", open(pHours), ""), button("📣\nPublicité", profile, ""));
+  quick.append(tab("calendar", "Rendez-vous", open(pNew)), tab("plus", "Service", () => { add.hidden = false; open(pSv)(); }), tab("clock", "Horaires", open(pHours)), tab("megaphone", "Publicité", profile));
   const locked = !active && !isAdmin;
   $("tabs").hidden = locked;
   if (locked) {
@@ -590,7 +642,7 @@ function search() {
     data.sort((x, y) => isPrem(y.plan) - isPrem(x.plan));
     list.replaceChildren(...data.map((c) => {
       const card = button("", () => openCompany(c), "row-item company"), t = el("div");
-      t.append(el("strong", c.name + (isPrem(c.plan) ? " ⭐" : "")), el("small", c.sector || "Entreprise"));
+      t.append(el("strong", c.name + (isPrem(c.plan) ? " ⭐" : "")), el("small", (c.sector || "Entreprise") + (c.rating ? " · ★ " + c.rating + " (" + c.reviews + ")" : "")));
       card.append(avatar(c), t);
       return card;
     }));
@@ -607,24 +659,35 @@ function search() {
 }
 
 async function openCompany(c) {
-  const [pr, fd] = await Promise.all([sb.rpc("get_company_profile", { cid: c.id }), sb.rpc("get_company_ads", { cid: c.id })]);
+  const [pr, fd, rv] = await Promise.all([sb.rpc("get_company_profile", { cid: c.id }), sb.rpc("get_company_ads", { cid: c.id }), sb.from("bf_reviews").select("*").eq("company_id", c.id).order("created_at", { ascending: false })]);
   const p = (pr.data && pr.data[0]) || {};
   const head = el("div", "", "company-head"), t = el("div");
   t.append(el("h2", c.name), el("p", c.sector || "", "sub"));
   head.append(avatar({ name: c.name, logo_url: p.logo_url || c.logo_url }, true), t);
   const bio = el("p", p.bio || "Cette entreprise n’a pas encore ajouté de présentation.", p.bio ? "" : "sub");
-  const posts = ((fd.data) || []).map((x) => {
-    const d = el("div", "", "row-item");
-    { const m = adMedia(x); if (m) d.append(m); }
-    d.append(el("p", x.body), el("small", new Date(x.created_at).toLocaleDateString("fr-FR", { day: "numeric", month: "long" })));
-    return d;
-  });
+  const posts = ((fd.data) || []).map((x) => postCard(x, { name: c.name, logo_url: p.logo_url || c.logo_url }));
   const feedNodes = [el("h3", "Actualités"), ...(posts.length ? posts : [el("p", "Aucune actualité pour le moment.", "sub")])];
-  if (!isClient()) return show(3, back(search), head, bio, ...feedNodes);
+  const revs = rv.data || [], avg = revs.length ? revs.reduce((a, r) => a + r.stars, 0) / revs.length : 0;
+  const starStr = (n) => "★".repeat(n) + "☆".repeat(5 - n);
+  const revNodes = [el("h3", "Avis" + (revs.length ? " · ★ " + avg.toFixed(1) + " (" + revs.length + ")" : "")),
+    ...(revs.length ? revs.slice(0, 10).map((r) => { const d = el("div", "", "row-item"); d.append(el("strong", starStr(r.stars) + "  " + (r.author_name || "Client")), el("p", r.comment || "")); return d; }) : [el("p", "Pas encore d’avis.", "sub")])];
+  let pick = 0;
+  const starRow = el("div", "", "stars-pick");
+  const starBtns = [1, 2, 3, 4, 5].map((n) => button("☆", () => { pick = n; starBtns.forEach((b, i) => { b.textContent = i < n ? "★" : "☆"; }); }, "star"));
+  starRow.append(...starBtns);
+  const rc = el("textarea"); rc.maxLength = 300; rc.placeholder = "Votre avis (facultatif)";
+  const rf = el("form"); rf.append(starRow, rc, el("button", "Publier mon avis", "btn"));
+  rf.onsubmit = async (ev) => {
+    ev.preventDefault();
+    if (!pick) return say("Choisissez une note de 1 à 5 étoiles.");
+    const r = await sb.from("bf_reviews").upsert({ company_id: c.id, user_id: user.id, author_name: user.user_metadata.full_name || "Client", stars: pick, comment: rc.value.trim() }, { onConflict: "company_id,user_id" });
+    r.error ? say("Vous pouvez noter l’entreprise après avoir pris un rendez-vous chez elle.") : openCompany(c);
+  };
+  if (!isClient()) return show(3, back(search), head, bio, ...feedNodes, ...revNodes);
   const biz = isBiz(c.plan);
   const quick = el("div", "", "quick");
-  quick.append(button("📅\nRendez-vous", () => { form.hidden = !form.hidden; if (!form.hidden) form.scrollIntoView({ behavior: "smooth" }); }, ""));
-  if (biz) quick.append(button("💬\nMessage", () => thread(c.id, user.id, c.name), ""), button("📞\nAppeler", () => callCompany(c), ""));
+  quick.append(tab("calendar", "Rendez-vous", () => { form.hidden = !form.hidden; if (!form.hidden) form.scrollIntoView({ behavior: "smooth" }); }));
+  if (biz) quick.append(tab("chat", "Message", () => thread(c.id, user.id, c.name)), tab("phone", "Appeler", () => callCompany(c)));
   const nodes = [back(search), head, bio, quick];
   const { data, error } = await sb.rpc("get_public_company_services", { p_company_id: c.id });
   if (error) return say("Services indisponibles.");
@@ -670,7 +733,7 @@ async function openCompany(c) {
     if (!r.error) loadSlots();
   };
   form.hidden = true;
-  nodes.push(form, ...feedNodes, myBookings(c));
+  nodes.push(form, ...feedNodes, ...revNodes, panel("Donner mon avis", false, rf), myBookings(c));
   show(0, ...nodes);
 }
 
@@ -681,34 +744,46 @@ async function inbox() {
   const { data, error } = await q;
   if (error) return say("Messages indisponibles : " + error.message);
   const seen = new Set();
-  const rows = data.filter((m) => {
-    const k = m.company_id + m.client_id;
-    return !seen.has(k) && seen.add(k);
-  }).map((m) => {
-    const who = isClient() ? m.company_name : m.client_name;
-    return button(who + " : " + m.body, () => thread(m.company_id, m.client_id, who));
+  const rows = data.filter((m) => { const k = m.company_id + m.client_id; return !seen.has(k) && seen.add(k); }).map((m) => {
+    const who = (isClient() ? m.company_name : m.client_name) || "Contact", d = new Date(m.created_at);
+    const row = button("", () => thread(m.company_id, m.client_id, who), "row-item chat-row"), t = el("div");
+    t.append(el("strong", who), el("small", (m.from_company !== isClient() ? "Vous : " : "") + m.body));
+    row.append(avatar({ name: who }), t, el("small", d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }) : d.toLocaleDateString("fr-FR", { day: "numeric", month: "short" }), "chat-time"));
+    return row;
   });
-  show(1, el("h2", "Messages"), ...(rows.length ? rows : [el("p", "Aucun message.")]));
+  show(1, el("h2", "Messages"), ...(rows.length ? rows : [el("p", "Aucun message.", "sub")]));
 }
 $("bell").onclick = inbox;
 
 async function thread(companyId, clientId, title) {
   const { data, error } = await sb.from("bf_messages").select("*").eq("company_id", companyId).eq("client_id", clientId).order("created_at");
   if (error) return say("Erreur : " + error.message);
-  const input = el("input"); input.type = "text"; input.maxLength = 1000; input.placeholder = "Votre message";
-  const send = button("Envoyer", async () => {
-    const body = input.value.trim();
-    if (!body) return;
-    send.disabled = true;
+  const head = el("div", "", "chat-head"), list = el("div", "", "chat");
+  head.append(button("‹", () => inbox(), "chat-back"), avatar({ name: title }), el("strong", title));
+  let day = "";
+  data.forEach((m) => {
+    const d = new Date(m.created_at);
+    if (d.toDateString() !== day) { day = d.toDateString(); list.append(el("div", d.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" }), "chat-day")); }
+    const b = el("div", "", "bubble" + (m.from_company !== isClient() ? " mine" : ""));
+    b.append(el("span", m.body), el("small", d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })));
+    list.append(b);
+  });
+  const input = el("input"); input.type = "text"; input.maxLength = 1000; input.placeholder = "Message";
+  const sendBtn = el("button", "", "send"); sendBtn.type = "submit"; sendBtn.innerHTML = svg("send", 20);
+  const bar = el("form", "", "composer"); bar.append(input, sendBtn);
+  bar.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const body = input.value.trim(); if (!body) return;
+    sendBtn.disabled = true;
     const first = data[0] || {};
     const r = await sb.from("bf_messages").insert({ company_id: companyId, client_id: clientId, body, from_company: !isClient(),
-      client_name: first.client_name || user.user_metadata.full_name || "Client",
-      company_name: first.company_name || (company ? company.name : title) });
-    send.disabled = false;
-    if (r.error) return say("Envoi refusé : " + r.error.message);
+      client_name: first.client_name || user.user_metadata.full_name || "Client", company_name: first.company_name || (company ? company.name : title) });
+    if (r.error) { sendBtn.disabled = false; return say("Envoi refusé : " + r.error.message); }
     thread(companyId, clientId, title);
-  }, "btn");
-  show(1, back(inbox), el("h2", title), ...data.map((m) => el("p", m.body, "row-item" + (m.from_company !== isClient() ? " me" : ""))), input, send);
+  };
+  show(1, head, list, bar);
+  openThread = [companyId, clientId, title];
+  window.scrollTo(0, document.body.scrollHeight);
 }
 
 async function profile() {
@@ -787,7 +862,7 @@ async function profile() {
 
 function paintTheme(dark) {
   document.body.classList.toggle("dark-theme", dark);
-  $("theme").textContent = dark ? "☀️" : "🌙";
+  $("theme").innerHTML = svg(dark ? "sun" : "moon", 20);
 }
 let saved = null;
 try { saved = localStorage.getItem("bookflowTheme"); } catch (e) {}
@@ -852,8 +927,28 @@ const ice = (pc) => new Promise((ok) => {
   pc.addEventListener("icegatheringstatechange", () => { if (pc.iceGatheringState === "complete") { clearTimeout(t); ok(); } });
 });
 const send = (ch, event, payload) => Promise.resolve(ch.send({ type: "broadcast", event, payload: payload || {} })).catch(() => {});
-const hang = () => button("Raccrocher", () => endCall("Appel terminé.", true), "btn");
-function ui(text, buttons) { $("callUI").replaceChildren(el("strong", text), ...buttons); $("callUI").hidden = false; }
+const hang = () => roundBtn("phoneoff", "Raccrocher", "red", () => endCall("Appel terminé.", true));
+const muteBtn = () => {
+  const w = roundBtn("mic", "Micro", "", () => {
+    if (!call) return;
+    call.muted = !call.muted; call.stream.getAudioTracks().forEach((t) => { t.enabled = !call.muted; });
+    w.b.classList.toggle("off", call.muted); w.l.textContent = call.muted ? "Micro coupé" : "Micro";
+  });
+  return w;
+};
+function startTimer() {
+  const c = call; if (!c) return;
+  c.t0 = Date.now();
+  c.tick = setInterval(() => {
+    const n = Math.floor((Date.now() - c.t0) / 1000), st = $("callStatus");
+    if (st) st.textContent = "En ligne · " + String(Math.floor(n / 60)).padStart(2, "0") + ":" + String(n % 60).padStart(2, "0");
+  }, 1000);
+}
+function ui(name, status, buttons) {
+  const st = el("p", status, "call-status"), row = el("div", "", "call-actions");
+  st.id = "callStatus"; row.append(...buttons);
+  $("callUI").replaceChildren(avatar({ name }), el("h2", name), st, row); $("callUI").hidden = false;
+}
 let ringTimer = null, actx = null;
 const unlockAudio = () => { try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); actx.resume(); } catch (e) {} };
 ["click", "touchstart", "keydown"].forEach((n) => document.addEventListener(n, unlockAudio, { once: true }));
@@ -878,7 +973,7 @@ async function media(pc) {
 }
 function endCall(msg, notify) {
   const c = call; if (!c) return;
-  call = null; clearTimeout(c.t);
+  call = null; clearTimeout(c.t); clearInterval(c.tick);
   if (notify) { send(c.ch, "hangup"); if (c.rc && !c.answered) send(c.rc, "ring-cancel", { callId: c.id }); }
   c.stream.getTracks().forEach((t) => t.stop()); c.pc.close();
   setTimeout(() => { sb.removeChannel(c.ch); if (c.rc) sb.removeChannel(c.rc); }, 1000);
@@ -895,7 +990,7 @@ async function callCompany(c) {
     await sb.realtime.setAuth();
     const ch = sb.channel("call:" + c.id + ":" + id, { config: { private: true } });
     call = { id, pc, stream, ch };
-    ch.on("broadcast", { event: "answer" }, (m) => { if (!call) return; clearTimeout(call.t); call.answered = true; pc.setRemoteDescription(m.payload.sdp); ui("En ligne avec " + c.name, [hang()]); })
+    ch.on("broadcast", { event: "answer" }, (m) => { if (!call) return; clearTimeout(call.t); call.answered = true; pc.setRemoteDescription(m.payload.sdp); ui(c.name, "En ligne", [muteBtn(), hang()]); stopRing(); startTimer(); })
       .on("broadcast", { event: "declined" }, () => endCall("L’entreprise ne peut pas répondre.", false))
       .on("broadcast", { event: "busy" }, () => endCall("L’entreprise est déjà en ligne.", false))
       .on("broadcast", { event: "hangup" }, () => endCall("Appel terminé.", false));
@@ -904,7 +999,7 @@ async function callCompany(c) {
     await wait(call.rc);
     const m = user.user_metadata;
     await send(call.rc, "ring", { callId: id, offer: { type: pc.localDescription.type, sdp: pc.localDescription.sdp }, name: m.full_name || user.email, phone: m.phone || "", email: user.email });
-    ui("Ça sonne…", [hang()]);
+    ui(c.name, "Ça sonne…", [hang()]);
     call.t = setTimeout(() => endCall("Personne n’a répondu.", true), 45000);
   } catch (e) {
     if (call) endCall("", false); else { if (stream) stream.getTracks().forEach((t) => t.stop()); pc.close(); }
@@ -929,9 +1024,9 @@ function onRing(p) {
   if (!p || !p.offer) return;
   if (call || ringing) return reply(p.callId, "busy").catch(() => {});
   ringing = p; startRing();
-  ui("📞 Appel de " + (p.name || "un client"), [
-    button("Répondre", () => answer(p), "btn"),
-    button("Refuser", () => { ringing = null; hideCall(); reply(p.callId, "declined").catch(() => {}); }, "btn ghost")]);
+  ui(p.name || "Un client", "Appel entrant…", [
+    roundBtn("phoneoff", "Refuser", "red", () => { ringing = null; hideCall(); reply(p.callId, "declined").catch(() => {}); }),
+    roundBtn("phone", "Répondre", "green", () => answer(p))]);
 }
 async function answer(p) {
   ringing = null; stopRing();
@@ -946,7 +1041,7 @@ async function answer(p) {
     call = { id: p.callId, pc, stream, ch, answered: true };
     await wait(ch);
     await send(ch, "answer", { sdp: { type: pc.localDescription.type, sdp: pc.localDescription.sdp } });
-    ui("En ligne avec " + (p.name || "le client"), [hang()]);
+    ui(p.name || "Le client", "En ligne", [muteBtn(), hang()]); startTimer();
   } catch (e) {
     if (call) endCall("", false); else { if (stream) stream.getTracks().forEach((t) => t.stop()); pc.close(); }
     hideCall(); say("Appel impossible : autorisez le micro.");
