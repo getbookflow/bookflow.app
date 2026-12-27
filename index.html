@@ -165,6 +165,9 @@
   @media (prefers-reduced-motion:reduce){.notif-text span{animation:none;padding-left:0}}
   .nb-btn{flex:none;width:30px;height:30px;border-radius:50%;border:0;background:var(--paper);color:var(--ink);font-size:1.1rem;line-height:1}
   body.in-chat #notif{display:none}
+  .seg2{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border-radius:12px;background:var(--paper)}
+  .seg2 button{min-height:40px;border:0;border-radius:9px;background:transparent;color:var(--ink-2);font-weight:700}
+  .seg2 button.on{background:var(--surface);color:var(--ink);box-shadow:0 1px 3px rgba(15,30,61,.18)}
   .me{justify-self:end;background:var(--brand-soft)}
 </style>
 </head>
@@ -271,6 +274,12 @@ async function start(u) {
   if (company) {
     const home = tab("home", "Accueil", search); home.style.order = -1; $("tabs").append(home);
     listenCalls();
+    let seen0 = 0; try { seen0 = Number(localStorage.getItem("bookflowSeen")) || 0; } catch (e) {}
+    if (!seen0) markSeen();
+    else {
+      const r0 = await sb.from("bookings").select("id", { count: "exact", head: true }).eq("company_id", company.id).not("client_user_id", "is", null).gt("created_at", new Date(seen0).toISOString());
+      if (!r0.error) { newBk = r0.count || 0; updBadges(); }
+    }
     sb.channel("bk-" + company.id).on("postgres_changes", { event: "INSERT", schema: "public", table: "bookings", filter: "company_id=eq." + company.id }, async (p) => {
       const b = p.new; if (!b.client_user_id) return;
       const r = await sb.from("customers").select("name").eq("id", b.customer_id).maybeSingle();
@@ -293,7 +302,37 @@ function badge(i, n) {
   if (!x) { x = el("i", "", "nb"); b.append(x); }
   x.textContent = n > 9 ? "9+" : String(n);
 }
-function updBadges() { $("count").textContent = unread; badge(1, unread); if (company) badge(0, newBk); }
+function updBadges() { $("count").textContent = company ? newBk : bellN; badge(1, unread); if (company) badge(0, newBk); }
+function markSeen() { try { localStorage.setItem("bookflowSeen", String(Date.now())); } catch (e) {} newBk = 0; bellN = 0; updBadges(); }
+const ago = (t) => { const m = Math.floor((Date.now() - t) / 60000); return m < 1 ? "à l’instant" : m < 60 ? "il y a " + m + " min" : m < 1440 ? "il y a " + Math.floor(m / 60) + " h" : new Date(t).toLocaleDateString("fr-FR", { day: "numeric", month: "short" }); };
+async function notifScreen() {
+  spin();
+  let seen = 0; try { seen = Number(localStorage.getItem("bookflowSeen")) || 0; } catch (e) {}
+  const row = (icon, title, sub, when, fn) => {
+    const r = button("", fn, "row-item chat-row"), mi = el("span", "", "mi"), t = el("div");
+    mi.innerHTML = svg(icon, 20); t.append(el("strong", title), el("small", sub)); r.append(mi, t, el("small", when, "chat-time"));
+    return r;
+  };
+  if (!company) {
+    const rows = notifLog.map((n) => row(n.kind === "message" ? "chat" : "calendar", n.kind === "message" ? "Message" : "Réservation", n.text, ago(n.at), () => n.kind === "message" ? inbox() : search()));
+    markSeen();
+    return show(-1, el("h2", "Notifications"), ...(rows.length ? rows : [el("p", "Aucune notification pour le moment.", "sub")]));
+  }
+  const base = () => sb.from("bookings").select("*").eq("company_id", company.id).not("client_user_id", "is", null);
+  let r = await base().order("created_at", { ascending: false }).limit(30);
+  if (r.error) r = await base().order("booking_date", { ascending: false }).limit(30);
+  const cs = await sb.from("customers").select("id,name").eq("company_id", company.id);
+  const rows = (r.data || []).map((b) => {
+    const c = (cs.data || []).find((k) => k.id === b.customer_id) || {}, d = new Date(b.booking_date);
+    const at = b.created_at ? new Date(b.created_at).getTime() : 0;
+    const service = String(b.description || "").split("\n")[0].replace("Service choisi : ", "");
+    return row("calendar", (c.name || "Client") + (at > seen ? "  • nouveau" : ""),
+      d.toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" }) + " à " + d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }) + (service ? " · " + service : ""),
+      at ? ago(at) : "", () => dashboard());
+  });
+  markSeen();
+  show(-1, el("h2", "Notifications"), el("p", "Les dernières réservations faites par vos clients.", "sub"), ...(rows.length ? rows : [el("p", "Aucune réservation de client pour le moment.", "sub")]));
+}
 function renderNotif() {
   const box = $("notif");
   if (!notifs.length) { box.hidden = true; return; }
@@ -307,7 +346,8 @@ function renderNotif() {
   box.hidden = false;
 }
 function pushNotif(kind, text) {
-  notifs.unshift({ kind, text }); ni = 0; renderNotif();
+  notifs.unshift({ kind, text }); notifLog.unshift({ kind, text, at: Date.now() }); ni = 0; renderNotif();
+  if (!company) { bellN++; updBadges(); }
   if (ringOn()) { unlockAudio(); if (actx) { beep(880, 0, 0.15); beep(1175, 0.18, 0.2); } }
 }
 function spin() { clearBusy(); document.body.classList.remove("in-chat"); $("view").replaceChildren(el("div", "", "spinner")); }
@@ -402,7 +442,7 @@ function dayLabel(d) {
   const l = d.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
   return diff === 0 ? "Aujourd’hui · " + l : diff === 1 ? "Demain · " + l : l;
 }
-let isAdmin = false, openThread = null, notifs = [], ni = 0, newBk = 0;
+let isAdmin = false, openThread = null, notifs = [], ni = 0, newBk = 0, bellN = 0, notifLog = [];
 const isBiz = (p) => ["Business", "Premium", "Équipe"].includes(p);
 const isPrem = (p) => p === "Premium" || p === "Équipe";
 async function logout() { spin(); await sb.auth.signOut(); location.reload(); }
@@ -553,7 +593,7 @@ function panel(title, open, ...nodes) {
 }
 
 async function dashboard() {
-  spin(); newBk = 0; updBadges();
+  spin(); markSeen();
   const from = new Date(); from.setHours(0, 0, 0, 0);
   const mine = (t) => sb.from(t).select("*").eq("company_id", company.id);
   const [b, c, sv, sub, em] = await Promise.all([
@@ -709,7 +749,20 @@ async function dashboard() {
     .map((x) => { const d = new Date(x.booking_date); return [nameOf(x.assigned_to), d.toLocaleDateString("fr-FR"), d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }), who(x)]; })
     .sort((p, q) => String(p[0]).localeCompare(q[0]));
   const pSched = panel("Emplois du temps de l’équipe", false, planning.length ? table(["Employé", "Date", "Heure", "Client"], planning) : el("p", "Aucun rendez-vous à venir."));
-  const pBk = panel("Rendez-vous à venir (" + bookings.length + ")", !!active, ...(bookings.length ? agenda : [el("p", "Aucun rendez-vous à venir.")]));
+  const upBox = el("div", "", "stack"), histBox = el("div", "", "stack");
+  upBox.append(...(bookings.length ? agenda : [el("p", "Aucun rendez-vous à venir.", "sub")]));
+  histBox.hidden = true;
+  histBox.append(...(past.length ? past.map((x) => {
+    const d = new Date(x.booking_date), r = el("div", "", "row-item"), sv2 = String(x.description || "").split("\n")[0].replace("Service choisi : ", "");
+    r.append(el("strong", d.toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short", year: "numeric" }) + " · " + d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })),
+      el("p", who(x) + (sv2 ? " · " + sv2 : "")));
+    return r;
+  }) : [el("p", "Aucun rendez-vous passé.", "sub")]));
+  const seg = el("div", "", "seg2");
+  const bUp = button("À venir (" + bookings.length + ")", () => { upBox.hidden = false; histBox.hidden = true; bUp.classList.add("on"); bHist.classList.remove("on"); }, "on");
+  const bHist = button("Historique (" + past.length + ")", () => { upBox.hidden = true; histBox.hidden = false; bHist.classList.add("on"); bUp.classList.remove("on"); }, "");
+  seg.append(bUp, bHist);
+  const pBk = panel("Rendez-vous", !!active, seg, upBox, histBox);
   const pSv = panel("Mes services (" + sv.data.length + ")", false, sv.data.length ? table(["Service", "Prix", "Durée", ""], svRows) : el("p", "Aucun service. Ajoutez-en pour que vos clients puissent réserver.", "sub"), addBtn, add);
   const pSub = panel("Mon abonnement", !active, planCards((n, p) => payFlow(n, p)));
   const cn = field("text", "Nom du client"), cp = field("tel", "Téléphone"), cd = field("date", "Date"), ct = field("time", "Heure");
@@ -896,7 +949,7 @@ async function inbox() {
   });
   show(1, el("h2", "Messages"), ...(rows.length ? rows : [el("p", "Aucun message.", "sub")]));
 }
-$("bell").onclick = inbox;
+$("bell").onclick = () => notifScreen();
 
 async function thread(companyId, clientId, title, quiet) {
   if (!quiet) spin();
