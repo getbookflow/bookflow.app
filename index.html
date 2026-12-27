@@ -122,15 +122,24 @@
   .composer{position:fixed;left:12px;right:12px;bottom:calc(88px + env(safe-area-inset-bottom,0px));z-index:15;display:flex;gap:8px;padding:8px;border-radius:26px;background:var(--surface);border:1px solid var(--line);box-shadow:0 12px 30px -16px rgba(15,30,61,.6)}
   .composer input{border:0;min-height:44px;background:transparent}
   .send{flex:none;width:46px;height:46px;border-radius:50%;border:0;background:var(--brand);color:var(--brand-ink);display:grid;place-items:center}
-  .chat-row{display:flex;align-items:center;gap:12px}.chat-row>div{flex:1;min-width:0}
+  .chat-row{display:flex;align-items:center;gap:12px}.chat-row>div:not(.avatar){flex:1;min-width:0}
   .chat-row small{display:block;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.chat-row .chat-time{flex:none}
+  .spinner{width:36px;height:36px;margin:60px auto;border:4px solid var(--line);border-top-color:var(--brand);border-radius:50%;animation:spin .8s linear infinite}
+  .mi{width:40px;height:40px;border-radius:12px;background:var(--brand-soft);color:var(--brand);display:grid;place-items:center;flex:none}
+  .chat-row b{font-size:1.4rem;color:var(--ink-2)}
+  body.in-chat .top,body.in-chat .tabs{display:none}
+  body.in-chat .page{padding-top:0}
+  body.in-chat .chat-head{top:0;margin:0 -16px;padding:calc(10px + env(safe-area-inset-top,0px)) 16px 10px;background:var(--surface);border-bottom:1px solid var(--line)}
+  body.in-chat .composer{bottom:calc(10px + env(safe-area-inset-bottom,0px))}
+  .bubble.mine{background:#DCE8FF;border-color:#C5D6FA;color:#0F1E3D}
+  body.dark-theme .bubble.mine{background:#2B5278;border-color:#2B5278;color:#fff}
   .me{justify-self:end;background:var(--brand-soft)}
 </style>
 </head>
 <body>
 <header class="top">
   <strong class="brand">BookFlow<i>.</i></strong>
-  <div class="settings"><button type="button" class="ghost-btn" id="theme" aria-label="Thème clair ou sombre">🌙</button><button class="ghost-btn" id="bell" hidden>🔔 <span id="count">0</span></button></div>
+  <div class="settings"><button type="button" class="ghost-btn" id="theme" aria-label="Thème clair ou sombre">🌙</button><button type="button" class="ghost-btn" id="gear" aria-label="Paramètres" hidden></button><button class="ghost-btn" id="bell" hidden>🔔 <span id="count">0</span></button></div>
 </header>
 <main class="page">
   <section id="hero" class="hero"><h1>Tous vos rendez-vous, au même endroit.</h1><p>Clients et entreprises au même endroit : recherche, réservation, messages et appels.</p></section>
@@ -209,13 +218,13 @@ async function start(u) {
     company = r.data;
     if (!company.sector && m.sector) await sb.from("companies").update({ sector: m.sector }).eq("id", company.id);
   }
-  $("auth").hidden = $("hero").hidden = $("pricing").hidden = true; $("tabs").hidden = false; $("bell").hidden = false;
+  $("auth").hidden = $("hero").hidden = $("pricing").hidden = true; $("tabs").hidden = false; $("bell").hidden = $("gear").hidden = false;
   $("tabs").replaceChildren(
     tab(isClient() ? "home" : "chart", isClient() ? "Accueil" : "Tableau", isClient() ? search : dashboard),
     tab("chat", "Messages", inbox),
     tab("user", "Profil", profile));
   channel = sb.channel("msg-" + u.id).on("postgres_changes", { event: "INSERT", schema: "public", table: "bf_messages" }, (p) => {
-    if (openThread && p.new.company_id === openThread[0] && p.new.client_id === openThread[1]) thread(...openThread);
+    if (openThread && p.new.company_id === openThread[0] && p.new.client_id === openThread[1]) thread(...openThread, true);
     else if (p.new.from_company === isClient()) $("count").textContent = ++unread;
   }).subscribe();
   if (company) {
@@ -228,8 +237,9 @@ async function start(u) {
   isClient() ? search() : dashboard();
 }
 
+function spin() { document.body.classList.remove("in-chat"); $("view").replaceChildren(el("div", "", "spinner")); }
 function show(tab, ...nodes) {
-  say(""); openThread = null;
+  say(""); openThread = null; document.body.classList.remove("in-chat");
   [...$("tabs").children].forEach((b, i) => b.classList.toggle("on", i === tab));
   $("view").replaceChildren(...nodes);
 }
@@ -284,9 +294,14 @@ const ICONS = {
   send: '<path d="M22 2L11 13M22 2l-7 20-4-9-9-4z"/>',
   bell: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
-  moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>'};
+  moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+  help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 1-1 1.7M12 17h.01"/>',
+  logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
+  trash: '<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/>'};
 ICONS.phoneoff = '<g transform="rotate(135 12 12)">' + ICONS.phone + "</g>";
 const svg = (n, sz) => '<svg viewBox="0 0 24 24" width="' + (sz || 24) + '" height="' + (sz || 24) + '" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + ICONS[n] + "</svg>";
+$("gear").innerHTML = svg("gear", 20); $("gear").onclick = () => settings();
 $("bell").innerHTML = svg("bell", 20) + ' <span id="count">0</span>';
 function roundBtn(icon, label, cls, fn) {
   const w = el("div", "", "rbw"), b = button("", fn, "rb " + cls), l = el("span", label);
@@ -391,6 +406,51 @@ function postCard(x, who) {
   d.append(el("p", x.body, "post-body"));
   return d;
 }
+function menuRow(icon, title, sub, fn) {
+  const r = button("", fn, "row-item chat-row"), t = el("div"), i = el("span", "", "mi");
+  i.innerHTML = svg(icon, 20); t.append(el("strong", title), el("small", sub || ""));
+  r.append(i, t, el("b", "›"));
+  return r;
+}
+function settings() {
+  const m = user.user_metadata;
+  const nm = field("text", isClient() ? "Votre nom" : "Nom de l’entreprise"), ph = field("tel", "Téléphone");
+  nm.value = isClient() ? (m.full_name || "") : company.name; ph.value = m.phone || ""; ph.required = false;
+  const pf = el("form"); pf.append(nm, ...(isClient() ? [ph] : []), el("button", "Enregistrer", "btn"));
+  pf.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const v = nm.value.trim(); if (v.length < 2) return say("Le nom est trop court.");
+    if (isClient()) {
+      const r = await sb.auth.updateUser({ data: { full_name: v, phone: ph.value.trim() } });
+      if (r.error) return say("Erreur : " + r.error.message);
+      user = r.data.user;
+    } else {
+      const r = await sb.from("companies").update({ name: v }).eq("id", company.id);
+      if (r.error) return say("Erreur : " + r.error.message);
+      company.name = v;
+    }
+    say("Profil mis à jour.");
+  };
+  const p1 = field("password", "Nouveau mot de passe (6 caractères minimum)"), p2 = field("password", "Confirmer le mot de passe");
+  const pw = el("form"); pw.append(p1, p2, el("button", "Changer le mot de passe", "btn"));
+  pw.onsubmit = async (ev) => {
+    ev.preventDefault();
+    if (p1.value.length < 6) return say("6 caractères minimum.");
+    if (p1.value !== p2.value) return say("Les deux mots de passe ne sont pas identiques.");
+    const r = await sb.auth.updateUser({ password: p1.value });
+    if (r.error) return say("Erreur : " + r.error.message);
+    pw.reset(); say("Mot de passe modifié.");
+  };
+  const mail = (sujet) => () => { location.href = "mailto:tiavinamanueladrf@gmail.com?subject=" + encodeURIComponent(sujet); };
+  show(2, back(profile), el("h2", "Paramètres"),
+    panel("Modifier mon profil", false, pf), panel("Mot de passe", false, pw),
+    menuRow("moon", "Thème clair ou sombre", "Touchez pour changer", () => $("theme").click()),
+    menuRow("bell", "Sonnerie des appels", ringOn() ? "Activée" : "Désactivée", () => { try { localStorage.setItem("bookflowRing", ringOn() ? "off" : "on"); } catch (e) {} settings(); }),
+    menuRow("shield", "Politique de confidentialité", "Vos données et vos droits", () => window.open("privacy.html", "_blank")),
+    menuRow("help", "Aide et assistance", "Écrire à l’assistance", mail("Assistance BookFlow")),
+    menuRow("trash", "Supprimer mon compte", "Effacé sous 30 jours après votre demande", mail("Suppression de mon compte")),
+    menuRow("logout", "Se déconnecter", "", logout));
+}
 function back(fn) { return button("← Retour", () => fn(), "link-btn"); }
 function picker(text, accept) {
   const wrap = el("label", "", "picker"), input = el("input"), name = el("span", text), prev = new Image();
@@ -412,7 +472,7 @@ function panel(title, open, ...nodes) {
 }
 
 async function dashboard() {
-  show(0, el("p", "Chargement…"));
+  spin();
   const from = new Date(); from.setHours(0, 0, 0, 0);
   const mine = (t) => sb.from(t).select("*").eq("company_id", company.id);
   const [b, c, sv, sub, em] = await Promise.all([
@@ -632,6 +692,7 @@ function avatar(c, big) {
 function search() {
   const input = el("input"); input.type = "text"; input.placeholder = "🔍 Chercher une entreprise ou une branche";
   const ads = el("div", "", "ads"), list = el("div", "", "stack"), title = el("h3", "Entreprises inscrites");
+  list.append(el("div", "", "spinner"));
   const first = String(user.user_metadata.full_name || (company && company.name) || "").split(" ")[0];
   let last = 0;
   const run = async () => {
@@ -659,6 +720,7 @@ function search() {
 }
 
 async function openCompany(c) {
+  spin();
   const [pr, fd, rv] = await Promise.all([sb.rpc("get_company_profile", { cid: c.id }), sb.rpc("get_company_ads", { cid: c.id }), sb.from("bf_reviews").select("*").eq("company_id", c.id).order("created_at", { ascending: false })]);
   const p = (pr.data && pr.data[0]) || {};
   const head = el("div", "", "company-head"), t = el("div");
@@ -681,7 +743,7 @@ async function openCompany(c) {
     ev.preventDefault();
     if (!pick) return say("Choisissez une note de 1 à 5 étoiles.");
     const r = await sb.from("bf_reviews").upsert({ company_id: c.id, user_id: user.id, author_name: user.user_metadata.full_name || "Client", stars: pick, comment: rc.value.trim() }, { onConflict: "company_id,user_id" });
-    r.error ? say("Vous pouvez noter l’entreprise après avoir pris un rendez-vous chez elle.") : openCompany(c);
+    r.error ? say(/row-level|policy|42501/i.test(r.error.message + (r.error.code || "")) ? "Vous pouvez noter l’entreprise après avoir pris un rendez-vous chez elle." : "Avis impossible : " + r.error.message) : openCompany(c);
   };
   if (!isClient()) return show(3, back(search), head, bio, ...feedNodes, ...revNodes);
   const biz = isBiz(c.plan);
@@ -738,6 +800,7 @@ async function openCompany(c) {
 }
 
 async function inbox() {
+  spin();
   unread = 0; $("count").textContent = 0;
   let q = sb.from("bf_messages").select("*").order("created_at", { ascending: false });
   q = isClient() ? q.eq("client_id", user.id) : q.eq("company_id", company.id);
@@ -755,7 +818,8 @@ async function inbox() {
 }
 $("bell").onclick = inbox;
 
-async function thread(companyId, clientId, title) {
+async function thread(companyId, clientId, title, quiet) {
+  if (!quiet) spin();
   const { data, error } = await sb.from("bf_messages").select("*").eq("company_id", companyId).eq("client_id", clientId).order("created_at");
   if (error) return say("Erreur : " + error.message);
   const head = el("div", "", "chat-head"), list = el("div", "", "chat");
@@ -779,16 +843,27 @@ async function thread(companyId, clientId, title) {
     const r = await sb.from("bf_messages").insert({ company_id: companyId, client_id: clientId, body, from_company: !isClient(),
       client_name: first.client_name || user.user_metadata.full_name || "Client", company_name: first.company_name || (company ? company.name : title) });
     if (r.error) { sendBtn.disabled = false; return say("Envoi refusé : " + r.error.message); }
-    thread(companyId, clientId, title);
+    thread(companyId, clientId, title, true);
   };
   show(1, head, list, bar);
+  document.body.classList.add("in-chat");
   openThread = [companyId, clientId, title];
   window.scrollTo(0, document.body.scrollHeight);
 }
 
 async function profile() {
+  spin();
   const name = user.user_metadata.full_name || (company && company.name) || user.email;
-  const nodes = [el("h2", name), el("p", user.email)];
+  const rv = isClient()
+    ? await sb.from("bf_reviews").select("*", { count: "exact", head: true }).eq("user_id", user.id)
+    : await sb.from("bf_reviews").select("stars").eq("company_id", company.id);
+  const hero = el("div", "", "company-head"), ht = el("div"), tiles = el("div", "", "stats");
+  ht.append(el("h2", name), el("p", user.email, "sub"), el("span", isClient() ? "Compte client" : "Entreprise" + (company.sector ? " · " + company.sector : ""), "badge"));
+  hero.append(avatar(isClient() ? { name } : company, true), ht);
+  const tile = (l, v) => { const d = el("div", "", "stat"); d.append(el("p", l), el("h3", String(v))); tiles.append(d); };
+  if (isClient()) { tile("Avis donnés", rv.count || 0); tile("Membre depuis", new Date(user.created_at).toLocaleDateString("fr-FR", { month: "short", year: "numeric" })); }
+  else { const l = rv.data || []; tile("Note moyenne", l.length ? (l.reduce((a, r) => a + r.stars, 0) / l.length).toFixed(1) + " ★" : "—"); tile("Avis reçus", l.length); }
+  const nodes = [hero, tiles, menuRow("gear", "Paramètres", "Profil, mot de passe, thème, sonnerie…", settings)];
   if (company) {
     const pk = picker("Choisir une photo"), file = pk.input;
     file.addEventListener("change", async () => {
@@ -853,7 +928,7 @@ async function profile() {
       if (r.error) return say("Erreur : " + r.error.message);
       company.bio = bio.value.trim(); say("Présentation enregistrée.");
     };
-    nodes.unshift(avatar(company, true));
+    { const d = el("div", "", "stat"); d.append(el("p", "Forfait"), el("h3", ok ? sub.data.plan : "Aucun")); tiles.append(d); }
     nodes.push(panel("Photo de profil", false, pk.wrap), panel("Présentation de l’entreprise", false, bf), panel("Mes publicités (" + rows.length + ")", true, el("p", limited ? "Ce mois-ci : " + used + "/1 publicité publiée. Elle reste visible 30 jours." : "Publicités illimitées avec votre forfait. Chacune reste visible 30 jours.", "sub"), ...rows, form));
   }
   nodes.push(button("Se déconnecter", async () => { await sb.auth.signOut(); location.reload(); }, "btn ghost"));
@@ -889,6 +964,7 @@ function myBookings(c) {
 }
 
 async function adminView() {
+  spin();
   const { data, error } = await sb.from("payment_requests").select("*").eq("status", "pending").order("created_at");
   if (error) return say("Erreur : " + error.message);
   show(4, el("h2", "Paiements à valider (" + data.length + ")"), ...data.map((p) => {
@@ -950,6 +1026,7 @@ function ui(name, status, buttons) {
   $("callUI").replaceChildren(avatar({ name }), el("h2", name), st, row); $("callUI").hidden = false;
 }
 let ringTimer = null, actx = null;
+const ringOn = () => { try { return localStorage.getItem("bookflowRing") !== "off"; } catch (e) { return true; } };
 const unlockAudio = () => { try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); actx.resume(); } catch (e) {} };
 ["click", "touchstart", "keydown"].forEach((n) => document.addEventListener(n, unlockAudio, { once: true }));
 function beep(f, at, dur) {
@@ -958,7 +1035,7 @@ function beep(f, at, dur) {
   o.connect(g); g.connect(actx.destination); o.start(t); o.stop(t + dur + 0.05);
 }
 function startRing() {
-  stopRing(); unlockAudio(); if (!actx) return;
+  stopRing(); if (!ringOn()) return; unlockAudio(); if (!actx) return;
   const burst = () => { beep(740, 0, 0.35); beep(988, 0.4, 0.35); if (navigator.vibrate) navigator.vibrate([400, 200, 400]); };
   burst(); ringTimer = setInterval(burst, 1800);
 }
