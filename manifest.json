@@ -1,12 +1,26 @@
 {
   "name": "BookFlow",
   "short_name": "BookFlow",
+  "description": "Réservations, messages et appels pour clients et entreprises",
   "start_url": "./",
+  "scope": "./",
   "display": "standalone",
+  "orientation": "portrait",
+  "lang": "fr",
   "background_color": "#0F1E3D",
   "theme_color": "#0F1E3D",
-"icons": [
-  { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
-  { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" }
-]
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
 }
