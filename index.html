@@ -174,12 +174,32 @@
   .tbl td:first-child{text-transform:none}.tbl td:first-child::first-letter{text-transform:uppercase}
   .ic{display:flex;align-items:center;justify-content:center;gap:8px}
   .picker{padding:14px}.picker .pk-ic{color:var(--brand);display:grid;place-items:center}
+  .cal{padding:12px;border:1px solid var(--line);border-radius:16px;background:var(--surface);touch-action:pan-y}
+  .cal-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+  .cal-title{text-transform:capitalize;cursor:pointer}
+  .cal-nav{width:40px;height:40px;border-radius:50%;border:0;background:var(--brand-soft);color:var(--brand);font-size:1.4rem;line-height:1}
+  .cal-nav:disabled{opacity:.3}
+  .cal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center}
+  .cal-dow{font-size:.7rem;font-weight:800;color:var(--ink-2);padding:4px 0}
+  .cal-day{aspect-ratio:1;border:0;border-radius:12px;background:transparent;color:var(--ink);font-weight:700;font-size:.9rem}
+  .cal-day.today{border:1.5px solid var(--brand)}
+  .cal-day.on{background:var(--brand);color:var(--brand-ink)}
+  .cal-day:disabled{opacity:.3}
+  .post-body{padding:12px 14px 6px}
+  .post-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 14px 14px}
+  .like{display:flex;align-items:center;gap:6px;background:none;border:0;color:var(--ink-2);font-weight:700;font-size:.95rem}
+  .like.on{color:#E5484D}.like.on svg{fill:#E5484D}
+  #drawer{position:fixed;inset:0;z-index:60}
+  .drawer-bg{position:absolute;inset:0;background:rgba(0,0,0,.5)}
+  .drawer-panel{position:absolute;top:0;bottom:0;left:0;width:min(88%,380px);display:grid;gap:12px;align-content:start;background:var(--paper);padding:calc(16px + env(safe-area-inset-top,0px)) 16px 24px;overflow:auto;transform:translateX(-100%);transition:transform .25s}
+  #drawer.open .drawer-panel{transform:none}
+  .drawer-head{display:flex;align-items:center;justify-content:space-between}
   .me{justify-self:end;background:var(--brand-soft)}
 </style>
 </head>
 <body>
 <header class="top">
-  <strong class="brand">BookFlow<i>.</i></strong>
+  <div style="display:flex;align-items:center;gap:10px"><button type="button" class="ghost-btn" id="menuBtn" aria-label="Entreprises inscrites" hidden></button><strong class="brand">BookFlow<i>.</i></strong></div>
   <div class="settings"><button type="button" class="ghost-btn" id="theme" aria-label="Thème clair ou sombre">🌙</button><button type="button" class="ghost-btn" id="gear" aria-label="Paramètres" hidden></button><button class="ghost-btn" id="bell" hidden>🔔 <span id="count">0</span></button></div>
 </header>
 <div id="notif" hidden></div>
@@ -209,6 +229,7 @@
 </main>
 <div id="callUI" hidden role="alertdialog"></div>
 <audio id="remote" autoplay playsinline></audio>
+<div id="drawer" hidden><div id="drawerBg" class="drawer-bg"></div><aside id="drawerPanel" class="drawer-panel"></aside></div>
 <nav class="tabs" id="tabs" hidden></nav>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -268,7 +289,7 @@ async function start(u) {
     company = r.data;
     if (!company.sector && m.sector) await sb.from("companies").update({ sector: m.sector }).eq("id", company.id);
   }
-  $("auth").hidden = $("hero").hidden = $("pricing").hidden = true; $("tabs").hidden = false; $("bell").hidden = $("gear").hidden = false;
+  $("auth").hidden = $("hero").hidden = $("pricing").hidden = true; $("tabs").hidden = false; $("bell").hidden = $("gear").hidden = $("menuBtn").hidden = false;
   $("tabs").replaceChildren(
     tab(isClient() ? "home" : "chart", isClient() ? "Accueil" : "Tableau", isClient() ? search : dashboard),
     tab("chat", "Messages", inbox),
@@ -419,10 +440,13 @@ const ICONS = {
   logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
   trash: '<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/>',
   camera: '<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/>',
-  video: '<rect x="2" y="5" width="14" height="14" rx="2"/><path d="M16 10l6-3v10l-6-3z"/>'};
+  video: '<rect x="2" y="5" width="14" height="14" rx="2"/><path d="M16 10l6-3v10l-6-3z"/>',
+  heart: '<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z"/>',
+  menu: '<path d="M4 6h16M4 12h16M4 18h16"/>'};
 ICONS.phoneoff = '<g transform="rotate(135 12 12)">' + ICONS.phone + "</g>";
 const svg = (n, sz) => '<svg viewBox="0 0 24 24" width="' + (sz || 24) + '" height="' + (sz || 24) + '" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + ICONS[n] + "</svg>";
 $("gear").innerHTML = svg("gear", 20); $("gear").onclick = () => settings();
+$("menuBtn").innerHTML = svg("menu", 20); $("menuBtn").onclick = () => openDrawer();
 $("bell").innerHTML = svg("bell", 20) + ' <span id="count">0</span>';
 function iconBtn(icon, label, fn, cls) {
   const b = button("", fn, cls || "btn ic");
@@ -524,13 +548,103 @@ function payFlow(n, v) {
   };
   methods();
 }
+const CTA = { rdv: ["calendar", "Prendre rendez-vous"], reserver: ["calendar", "Réserver maintenant"], message: ["chat", "Nous écrire"], appel: ["phone", "Nous appeler"] };
+const likeCache = {};
+async function loadLikes(ids) {
+  ids.forEach((i) => { likeCache[i] = { n: 0, mine: false }; });
+  if (!ids.length) return;
+  const r = await sb.from("bf_likes").select("ad_id,user_id").in("ad_id", ids);
+  (r.data || []).forEach((l) => { const c = likeCache[l.ad_id]; if (c) { c.n++; if (l.user_id === user.id) c.mine = true; } });
+}
 function postCard(x, who) {
   const d = el("article", "", "post"), h = el("div", "", "post-head"), t = el("div");
   t.append(el("strong", who.name), el("small", new Date(x.created_at).toLocaleDateString("fr-FR", { day: "numeric", month: "long" })));
-  h.append(avatar(who), t); d.append(h);
+  h.append(avatar(who), t);
+  if (who.nav && who.company) { h.style.cursor = "pointer"; h.onclick = () => openCompany(who.company); }
+  d.append(h);
   const m = adMedia(x); if (m) { m.className = "post-media"; d.append(m); }
   d.append(el("p", x.body, "post-body"));
+  const foot = el("div", "", "post-foot"), like = el("button", "", "like"), st = likeCache[x.id] || (likeCache[x.id] = { n: 0, mine: false });
+  like.type = "button";
+  const paint = () => { like.innerHTML = svg("heart", 22) + "<span>" + st.n + "</span>"; like.classList.toggle("on", st.mine); };
+  paint();
+  like.onclick = async () => {
+    if (!isClient()) return;
+    like.disabled = true;
+    const r = st.mine ? await sb.from("bf_likes").delete().eq("ad_id", x.id).eq("user_id", user.id) : await sb.from("bf_likes").insert({ ad_id: x.id, user_id: user.id });
+    like.disabled = false;
+    if (r.error) return say("Erreur : " + r.error.message);
+    st.mine = !st.mine; st.n += st.mine ? 1 : -1; paint();
+  };
+  foot.append(like);
+  const k = CTA[x.cta];
+  if (k && who.company) {
+    const co = who.company;
+    foot.append(iconBtn(k[0], k[1], () => {
+      if (!isClient()) return say("Ce bouton est réservé aux clients.");
+      if (x.cta === "message") thread(co.id, user.id, co.name); else if (x.cta === "appel") callCompany(co); else openCompany(co, "book");
+    }, "btn ic sm"));
+  }
+  d.append(foot);
   return d;
+}
+function calPick(isOpen) {
+  const w = el("div", "", "cal"), head = el("div", "", "cal-head"), grid = el("div", "", "cal-grid");
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const min = new Date(today.getFullYear(), today.getMonth(), 1);
+  let view = new Date(min);
+  const iso = (d) => d.toLocaleDateString("sv-SE");
+  w.value = ""; w.onchange = null;
+  const go = (n) => { const v = new Date(view.getFullYear(), view.getMonth() + n, 1); if (v < min) return; view = v; draw(); };
+  const draw = () => {
+    const title = el("strong", view.toLocaleDateString("fr-FR", { month: "long", year: "numeric" }), "cal-title");
+    title.onclick = () => { view = new Date(min); draw(); };
+    const prev = button("‹", () => go(-1), "cal-nav"); prev.disabled = view <= min;
+    head.replaceChildren(prev, title, button("›", () => go(1), "cal-nav"));
+    grid.replaceChildren(...["L", "M", "M", "J", "V", "S", "D"].map((n) => el("span", n, "cal-dow")));
+    const first = (view.getDay() + 6) % 7, days = new Date(view.getFullYear(), view.getMonth() + 1, 0).getDate();
+    for (let i = 0; i < first; i++) grid.append(el("span"));
+    for (let n = 1; n <= days; n++) {
+      const d = new Date(view.getFullYear(), view.getMonth(), n);
+      const b = button(String(n), () => { w.value = iso(d); if (w.onchange) w.onchange(); draw(); }, "cal-day");
+      b.disabled = d < today || !isOpen(d);
+      if (iso(d) === w.value) b.classList.add("on");
+      if (iso(d) === iso(today)) b.classList.add("today");
+      grid.append(b);
+    }
+  };
+  let x0 = null;
+  w.addEventListener("touchstart", (e) => { x0 = e.touches[0].clientX; }, { passive: true });
+  w.addEventListener("touchend", (e) => { if (x0 === null) return; const dx = e.changedTouches[0].clientX - x0; x0 = null; if (Math.abs(dx) > 50) go(dx < 0 ? 1 : -1); }, { passive: true });
+  w.append(head, grid); draw();
+  return w;
+}
+function openDrawer() {
+  const d = $("drawer"), panelEl = $("drawerPanel"), input = el("input"), list = el("div", "", "stack");
+  input.type = "text"; input.placeholder = "Chercher une entreprise ou une branche";
+  const close = () => { d.classList.remove("open"); setTimeout(() => { d.hidden = true; }, 250); };
+  let last = 0;
+  const run = async () => {
+    const n = ++last;
+    const { data, error } = await sb.rpc("search_companies", { q: input.value.trim() });
+    if (n !== last) return;
+    if (error) return say("Recherche impossible : " + error.message);
+    data.sort((x, y) => isPrem(y.plan) - isPrem(x.plan));
+    list.replaceChildren(...data.map((c) => {
+      const card = button("", () => { close(); openCompany(c); }, "row-item company"), t = el("div");
+      t.append(el("strong", c.name + (isPrem(c.plan) ? " ⭐" : "")), el("small", (c.sector || "Entreprise") + (c.rating ? " · ★ " + c.rating + " (" + c.reviews + ")" : "")));
+      card.append(avatar(c), t);
+      return card;
+    }));
+    if (!data.length) list.textContent = "Aucune entreprise trouvée.";
+  };
+  input.oninput = run;
+  const head = el("div", "", "drawer-head"); head.append(el("h2", "Entreprises inscrites"), button("×", close, "chat-back"));
+  list.append(el("div", "", "spinner"));
+  panelEl.replaceChildren(head, input, list);
+  $("drawerBg").onclick = close;
+  d.hidden = false; requestAnimationFrame(() => d.classList.add("open"));
+  run();
 }
 function menuRow(icon, title, sub, fn) {
   const r = button("", fn, "row-item chat-row"), t = el("div"), i = el("span", "", "mi");
@@ -779,7 +893,7 @@ async function dashboard() {
   const pBk = panel("Rendez-vous", !!active, seg, upBox, histBox);
   const pSv = panel("Mes services (" + sv.data.length + ")", false, sv.data.length ? table(["Service", "Prix", "Durée", ""], svRows) : el("p", "Aucun service. Ajoutez-en pour que vos clients puissent réserver.", "sub"), addBtn, add);
   const pSub = panel("Mon abonnement", !active, planCards((n, p) => payFlow(n, p)));
-  const cn = field("text", "Nom du client"), cp = field("tel", "Téléphone"), cd = field("date", "Date"), ct = field("time", "Heure");
+  const cn = field("text", "Nom du client"), cp = field("tel", "Téléphone"), cd = calPick(() => true), ct = field("time", "Heure");
   const ssel = el("select"); ssel.setAttribute("aria-label", "Service");
   sv.data.forEach((x, i) => ssel.add(new Option(x.name + " (" + fmtDur(x.duration_minutes) + ")", i)));
   const addBk = el("form"); addBk.append(cn, cp, ssel, cd, ct, el("button", "Ajouter le rendez-vous", "btn"));
@@ -837,44 +951,27 @@ function avatar(c, big) {
   return a;
 }
 
-function search() {
-  const input = el("input"); input.type = "text"; input.placeholder = "🔍 Chercher une entreprise ou une branche";
-  const ads = el("div", "", "ads"), list = el("div", "", "stack"), title = el("h3", "Entreprises inscrites");
-  list.append(el("div", "", "spinner"));
+async function search() {
+  spin();
   const first = String(user.user_metadata.full_name || (company && company.name) || "").split(" ")[0];
-  let last = 0;
-  const run = async () => {
-    const n = ++last;
-    const { data, error } = await sb.rpc("search_companies", { q: input.value.trim() });
-    if (n !== last) return;
-    if (error) return say("Recherche impossible : " + error.message);
-    data.sort((x, y) => isPrem(y.plan) - isPrem(x.plan));
-    list.replaceChildren(...data.map((c) => {
-      const card = button("", () => openCompany(c), "row-item company"), t = el("div");
-      t.append(el("strong", c.name + (isPrem(c.plan) ? " ⭐" : "")), el("small", (c.sector || "Entreprise") + (c.rating ? " · ★ " + c.rating + " (" + c.reviews + ")" : "")));
-      card.append(avatar(c), t);
-      return card;
-    }));
-    if (!data.length) list.textContent = "Aucune entreprise trouvée.";
-  };
-  input.oninput = run;
-  sb.rpc("list_ads").then(({ data }) => (data || []).forEach((x) => {
-    const d = el("div", "", "ad"); { const m = adMedia(x); if (m) d.append(m); }
-    d.append(el("strong", x.company_name), el("p", x.body), el("small", "Voir l’entreprise →"));
-    d.onclick = () => openCompany({ id: x.company_id, name: x.company_name, plan: x.plan, sector: x.sector, logo_url: x.logo_url });
-    ads.append(d);
-  }));
-  show(isClient() ? 0 : 3, el("h2", "Bonjour " + (first || "") + " 👋"), input, ads, title, list); run();
+  const r = await sb.rpc("list_ads");
+  const ads = r.data || [];
+  await loadLikes(ads.map((a) => a.id));
+  const posts = ads.map((a) => postCard(a, { name: a.company_name, logo_url: a.logo_url, nav: true,
+    company: { id: a.company_id, name: a.company_name, plan: a.plan, sector: a.sector, logo_url: a.logo_url } }));
+  show(isClient() ? 0 : 3, el("h2", "Bonjour " + first), el("p", "Les publications des entreprises. Touchez le menu en haut à gauche pour voir toutes les entreprises.", "sub"),
+    ...(posts.length ? posts : [el("p", "Aucune publicité pour le moment.", "sub")]));
 }
 
-async function openCompany(c) {
+async function openCompany(c, action) {
   spin();
   const [pr, fd, rv, hb] = await Promise.all([sb.rpc("get_company_profile", { cid: c.id }), sb.rpc("get_company_ads", { cid: c.id }), sb.from("bf_reviews").select("*").eq("company_id", c.id).order("created_at", { ascending: false }), isClient() ? sb.rpc("has_booking", { cid: c.id }) : Promise.resolve({})]);
   const p = (pr.data && pr.data[0]) || {};
+  await loadLikes((fd.data || []).map((x) => x.id));
   const head = el("div", "", "profile-hero");
   head.append(el("div", "", "profile-cover"), avatar({ name: c.name, logo_url: p.logo_url || c.logo_url }, true), el("h2", c.name), el("p", c.sector || "", "sub"));
   const bio = el("p", p.bio || "Cette entreprise n’a pas encore ajouté de présentation.", p.bio ? "" : "sub");
-  const posts = ((fd.data) || []).map((x) => postCard(x, { name: c.name, logo_url: p.logo_url || c.logo_url }));
+  const posts = ((fd.data) || []).map((x) => postCard(x, { name: c.name, logo_url: p.logo_url || c.logo_url, company: c }));
   const feedNodes = [el("h3", "Actualités"), ...(posts.length ? posts : [el("p", "Aucune actualité pour le moment.", "sub")])];
   const revs = rv.data || [], avg = revs.length ? revs.reduce((a, r) => a + r.stars, 0) / revs.length : 0;
   const starStr = (n) => "★".repeat(n) + "☆".repeat(5 - n);
@@ -901,15 +998,15 @@ async function openCompany(c) {
   const { data, error } = await sb.rpc("get_public_company_services", { p_company_id: c.id });
   if (error) return say("Services indisponibles.");
   const form = el("form", "", "card");
-  const service = el("select"), day = el("input"), phone = el("input"), slots = el("div", "", "slots");
+  const service = el("select"), phone = el("input"), slots = el("div", "", "slots");
   let chosen = null;
-  service.setAttribute("aria-label", "Service"); day.setAttribute("aria-label", "Date");
+  service.setAttribute("aria-label", "Service");
   (data || []).forEach((x, i) => service.add(new Option(x.service_name + " (" + fmtDur(x.duration_minutes) + ")", i)));
-  day.type = "date"; day.min = new Date().toLocaleDateString("sv-SE");
   phone.type = "tel"; phone.placeholder = "Votre téléphone";
-  service.required = day.required = phone.required = true;
+  service.required = phone.required = true;
   const hoursRes = await sb.rpc("get_company_hours", { cid: c.id });
   const hrs = (hoursRes.data && hoursRes.data[0]) || { open_time: "08:00", close_time: "17:00", open_days: [1, 2, 3, 4, 5, 6] };
+  const day = calPick((d) => hrs.open_days.includes(d.getDay()));
   const loadSlots = async () => {
     chosen = null; slots.replaceChildren();
     if (!day.value || !data || !data.length) return;
@@ -944,6 +1041,7 @@ async function openCompany(c) {
   form.hidden = true;
   nodes.push(form, ...feedNodes, ...revNodes, panel("Donner mon avis", false, hb.error ? el("p", "Avis indisponibles : " + hb.error.message, "sub") : hb.data === false ? el("p", "Vous pourrez noter cette entreprise après votre premier rendez-vous chez elle.", "sub") : rf), myBookings(c));
   show(0, ...nodes);
+  if (action === "book") { form.hidden = false; form.scrollIntoView({ behavior: "smooth" }); }
 }
 
 async function inbox() {
@@ -1029,12 +1127,16 @@ async function profile() {
     const ok = sub.data && sub.data.status === "active" && (!sub.data.expires_at || new Date(sub.data.expires_at) > new Date());
     const limited = ok && ["Starter", "Business"].includes(sub.data.plan);
     const mine = await sb.from("bf_ads").select("*").eq("company_id", company.id).order("created_at", { ascending: false });
+    await loadLikes((mine.data || []).map((x) => x.id));
     const first = new Date(); first.setDate(1); first.setHours(0, 0, 0, 0);
     const used = (mine.data || []).filter((x) => new Date(x.created_at) >= first).length;
     const text = el("input"); text.type = "text"; text.maxLength = 140; text.placeholder = "Votre publicité (140 caractères)"; text.required = true;
     const pk2 = picker("Ajouter une photo (facultatif)"), pic = pk2.input;
     const premium = ok && isPrem(sub.data.plan), pv = picker("Ajouter une courte vidéo (15 Mo maximum)", "video/*");
-    const form = el("form"); form.append(text, pk2.wrap, ...(premium ? [pv.wrap] : []), el("button", "Publier", "btn"));
+    const cta = el("select"); cta.setAttribute("aria-label", "Bouton d’action");
+    [["", "Aucun bouton d’action"], ["rdv", "Bouton : Prendre rendez-vous"], ["reserver", "Bouton : Réserver maintenant"],
+      ...(ok && isBiz(sub.data.plan) ? [["message", "Bouton : Nous écrire"], ["appel", "Bouton : Nous appeler"]] : [])].forEach(([v, t]) => cta.add(new Option(t, v)));
+    const form = el("form"); form.append(text, cta, pk2.wrap, ...(premium ? [pv.wrap] : []), el("button", "Publier", "btn"));
     form.onsubmit = async (ev) => {
       ev.preventDefault();
       try {
@@ -1056,7 +1158,7 @@ async function profile() {
           if (vu.error) throw vu.error;
           video_url = sb.storage.from("bf-media").getPublicUrl(vp).data.publicUrl;
         }
-        const r = await sb.from("bf_ads").insert({ company_id: company.id, body: text.value.trim(), image_url, video_url });
+        const r = await sb.from("bf_ads").insert({ company_id: company.id, body: text.value.trim(), image_url, video_url, cta: cta.value || null });
         if (r.error) throw r.error;
         profile();
       } catch (e) { say("Publication refusée : " + e.message); }
