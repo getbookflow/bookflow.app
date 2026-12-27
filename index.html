@@ -168,6 +168,12 @@
   .seg2{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border-radius:12px;background:var(--paper)}
   .seg2 button{min-height:40px;border:0;border-radius:9px;background:transparent;color:var(--ink-2);font-weight:700}
   .seg2 button.on{background:var(--surface);color:var(--ink);box-shadow:0 1px 3px rgba(15,30,61,.18)}
+  .stack,details.card{grid-template-columns:minmax(0,1fr)}
+  .tbl-wrap{max-width:100%}
+  .tbl{font-size:.82rem}.tbl th,.tbl td{padding:9px 8px}.tbl td{overflow-wrap:anywhere}
+  .tbl td:first-child{text-transform:none}.tbl td:first-child::first-letter{text-transform:uppercase}
+  .ic{display:flex;align-items:center;justify-content:center;gap:8px}
+  .picker{padding:14px}.picker .pk-ic{color:var(--brand);display:grid;place-items:center}
   .me{justify-self:end;background:var(--brand-soft)}
 </style>
 </head>
@@ -411,11 +417,18 @@ const ICONS = {
   gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
   help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 1-1 1.7M12 17h.01"/>',
   logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
-  trash: '<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/>'};
+  trash: '<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/>',
+  camera: '<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/>',
+  video: '<rect x="2" y="5" width="14" height="14" rx="2"/><path d="M16 10l6-3v10l-6-3z"/>'};
 ICONS.phoneoff = '<g transform="rotate(135 12 12)">' + ICONS.phone + "</g>";
 const svg = (n, sz) => '<svg viewBox="0 0 24 24" width="' + (sz || 24) + '" height="' + (sz || 24) + '" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + ICONS[n] + "</svg>";
 $("gear").innerHTML = svg("gear", 20); $("gear").onclick = () => settings();
 $("bell").innerHTML = svg("bell", 20) + ' <span id="count">0</span>';
+function iconBtn(icon, label, fn, cls) {
+  const b = button("", fn, cls || "btn ic");
+  b.innerHTML = svg(icon, 18) + "<span>" + label + "</span>";
+  return b;
+}
 function roundBtn(icon, label, cls, fn) {
   const w = el("div", "", "rbw"), b = button("", fn, "rb " + cls), l = el("span", label);
   b.innerHTML = svg(icon, 28); w.append(b, l); w.b = b; w.l = l;
@@ -571,7 +584,8 @@ function picker(text, accept) {
   const wrap = el("label", "", "picker"), input = el("input"), name = el("span", text), prev = new Image();
   input.type = "file"; input.accept = accept || "image/*"; input.hidden = true; prev.hidden = true; prev.alt = "";
   input.onchange = () => { const f = input.files[0]; name.textContent = f ? f.name : text; const img = f && f.type.startsWith("image/"); prev.hidden = !img; if (img) prev.src = URL.createObjectURL(f); };
-  wrap.append(prev, el("strong", accept ? "🎬" : "📷"), name, input);
+  const ic = el("span", "", "pk-ic"); ic.innerHTML = svg(accept ? "video" : "camera", 30);
+  wrap.append(prev, ic, name, input);
   return { wrap, input };
 }
 
@@ -663,7 +677,7 @@ async function dashboard() {
     const r = await sb.from("company_services").insert({ company_id: company.id, name: name.value.trim(), price: Number(price.value), duration_minutes: Number(time.value) });
     r.error ? say("Ajout refusé : " + r.error.message) : dashboard();
   };
-  const addBtn = button("➕ Ajouter un service", () => { add.hidden = !add.hidden; }, "btn");
+  const addBtn = iconBtn("plus", "Ajouter un service", () => { add.hidden = !add.hidden; });
   const svRows = sv.data.map((x) => [x.name, x.price, fmtDur(x.duration_minutes), button("Supprimer", async () => {
     if (!confirm("Supprimer ce service ?")) return;
     const r = await sb.from("company_services").delete().eq("id", x.id).eq("company_id", company.id);
@@ -715,7 +729,7 @@ async function dashboard() {
     el("h4", "Historique récent"),
     past.length ? table(["Date", "Heure", "Client", "Service"], past.slice(0, 10).map((x) => {
       const d = new Date(x.booking_date);
-      return [d.toLocaleDateString("fr-FR"), d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }), who(x), String(x.description || "").split("\n")[0].replace("Service choisi : ", "")];
+      return [d.toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit", year: "2-digit" }), d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }), who(x), String(x.description || "").split("\n")[0].replace("Service choisi : ", "")];
     })) : el("p", "Aucun ancien rendez-vous."));
   const per = {};
   live.forEach((x) => {
@@ -1048,11 +1062,15 @@ async function profile() {
       } catch (e) { say("Publication refusée : " + e.message); }
     };
     const rows = ((mine.data) || []).filter((x) => !x.ended).map((x) => {
-      const d = el("div", "", "row-item");
-      { const m = adMedia(x); if (m) d.append(m); }
-      d.append(el("p", x.body), button("Supprimer", async () => { await sb.from("bf_ads").update({ ended: true }).eq("id", x.id); profile(); }, "link-btn"));
+      const d = el("div", "", "stack");
+      d.append(postCard(x, company), button("Supprimer cette publicité", async () => {
+        if (!confirm("Supprimer cette publicité ?")) return;
+        await sb.from("bf_ads").update({ ended: true }).eq("id", x.id); profile();
+      }, "link-btn"));
       return d;
     });
+    form.hidden = true;
+    const newBtn = iconBtn("plus", "Nouvelle publicité", () => { form.hidden = !form.hidden; if (!form.hidden) form.scrollIntoView({ behavior: "smooth", block: "center" }); });
     const bio = el("textarea"); bio.maxLength = 300; bio.placeholder = "Présentez votre entreprise (300 caractères)"; bio.value = company.bio || "";
     const bf = el("form"); bf.append(bio, el("button", "Enregistrer", "btn"));
     bf.onsubmit = async (ev) => {
@@ -1062,7 +1080,7 @@ async function profile() {
       company.bio = bio.value.trim(); say("Présentation enregistrée.");
     };
     { const d = el("div", "", "stat"); d.append(el("p", "Forfait"), el("h3", ok ? sub.data.plan : "Aucun")); tiles.append(d); }
-    nodes.push(panel("Photo de profil", false, pk.wrap), panel("Présentation de l’entreprise", false, bf), panel("Mes publicités (" + rows.length + ")", true, el("p", limited ? "Ce mois-ci : " + used + "/1 publicité publiée. Elle reste visible 30 jours." : "Publicités illimitées avec votre forfait. Chacune reste visible 30 jours.", "sub"), ...rows, form));
+    nodes.push(panel("Photo de profil", false, pk.wrap), panel("Présentation de l’entreprise", false, bf), panel("Mes publicités (" + rows.length + ")", true, el("p", limited ? "Ce mois-ci : " + used + "/1 publicité publiée. Elle reste visible 30 jours." : "Publicités illimitées avec votre forfait. Chacune reste visible 30 jours.", "sub"), ...(rows.length ? rows : [el("p", "Vous n’avez pas encore publié.", "sub")]), newBtn, form));
   }
   nodes.push(button("Se déconnecter", logout, "btn ghost"));
   show(2, ...nodes);
