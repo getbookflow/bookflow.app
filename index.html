@@ -5,6 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>BookFlow</title>
 <meta name="theme-color" content="#0F1E3D">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
@@ -137,6 +142,12 @@
   .stats{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
   .stat{padding:12px 10px}.stat p{font-size:.7rem}
   .stat h3{font-size:1.15rem;margin-top:6px;overflow-wrap:normal;word-break:normal}
+  html,body{max-width:100%;overflow-x:hidden}
+  .page>*{min-width:0;max-width:100%}
+  .quick{grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+  .quick button{padding:9px 2px;gap:3px;border-radius:14px;font-size:.66rem;min-width:0;overflow:hidden}
+  .quick button svg{width:20px;height:20px}
+  .stat{padding:9px 8px}.stat h3{font-size:1.05rem;margin-top:4px}
   .me{justify-self:end;background:var(--brand-soft)}
 </style>
 </head>
@@ -146,7 +157,8 @@
   <div class="settings"><button type="button" class="ghost-btn" id="theme" aria-label="Thème clair ou sombre">🌙</button><button type="button" class="ghost-btn" id="gear" aria-label="Paramètres" hidden></button><button class="ghost-btn" id="bell" hidden>🔔 <span id="count">0</span></button></div>
 </header>
 <main class="page">
-  <section id="hero" class="hero"><h1>Tous vos rendez-vous, au même endroit.</h1><p>Clients et entreprises au même endroit : recherche, réservation, messages et appels.</p></section>
+  <section id="hero" class="hero"><h1>Tous vos rendez-vous, au même endroit.</h1><p>Clients et entreprises au même endroit : recherche, réservation, messages et appels.</p>
+    <button type="button" class="ghost-btn" id="installBtn" hidden style="margin-top:14px">Installer l’application</button></section>
   <form id="auth" class="card">
     <select id="role" aria-label="Type de compte">
       <option value="client">Je suis un client</option>
@@ -455,6 +467,8 @@ function settings() {
   const mail = (sujet) => () => { location.href = "mailto:tiavinamanueladrf@gmail.com?subject=" + encodeURIComponent(sujet); };
   show(2, back(profile), el("h2", "Paramètres"),
     panel("Modifier mon profil", false, pf), panel("Mot de passe", false, pw),
+    menuRow("plus", "Installer l’application", installEvt ? "Ajouter BookFlow à l’écran d’accueil" : "Menu du navigateur, puis « Installer l’application »",
+      () => installEvt ? installEvt.prompt() : say("Dans Chrome : menu ⋮, puis « Installer l’application » ou « Ajouter à l’écran d’accueil ». Sur iPhone : Partager, puis « Sur l’écran d’accueil ».")),
     menuRow("moon", "Thème clair ou sombre", "Touchez pour changer", () => $("theme").click()),
     menuRow("bell", "Sonnerie des appels", ringOn() ? "Activée" : "Désactivée", () => { try { localStorage.setItem("bookflowRing", ringOn() ? "off" : "on"); } catch (e) {} settings(); }),
     menuRow("shield", "Politique de confidentialité", "Vos données et vos droits", () => window.open("privacy.html", "_blank")),
@@ -470,6 +484,12 @@ function picker(text, accept) {
   wrap.append(prev, el("strong", accept ? "🎬" : "📷"), name, input);
   return { wrap, input };
 }
+
+let installEvt = null;
+window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEvt = e; $("installBtn").hidden = false; });
+window.addEventListener("appinstalled", () => { installEvt = null; $("installBtn").hidden = true; });
+$("installBtn").onclick = async () => { if (!installEvt) return; installEvt.prompt(); await installEvt.userChoice; installEvt = null; $("installBtn").hidden = true; };
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 
 function field(type, label) {
   const i = el("input"); i.type = type; i.placeholder = label;
