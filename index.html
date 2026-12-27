@@ -133,6 +133,10 @@
   body.in-chat .composer{bottom:calc(10px + env(safe-area-inset-bottom,0px))}
   .bubble.mine{background:#DCE8FF;border-color:#C5D6FA;color:#0F1E3D}
   body.dark-theme .bubble.mine{background:#2B5278;border-color:#2B5278;color:#fff}
+  .page{grid-template-columns:minmax(0,1fr)}
+  .stats{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+  .stat{padding:12px 10px}.stat p{font-size:.7rem}
+  .stat h3{font-size:1.15rem;margin-top:6px;overflow-wrap:normal;word-break:normal}
   .me{justify-self:end;background:var(--brand-soft)}
 </style>
 </head>
@@ -174,7 +178,14 @@ const sb = supabase.createClient("https://sdtjktonilnazzuynloy.supabase.co", "sb
 const $ = (id) => document.getElementById(id);
 let signup = false, user = null, company = null, unread = 0, channel = null;
 const isClient = () => user.user_metadata.role === "client";
-const say = (t) => { $("msg").textContent = t || ""; };
+let busyBtn = null, busyT = null;
+function clearBusy() { if (busyBtn) { busyBtn.classList.remove("is-loading"); busyBtn.disabled = false; } busyBtn = null; clearTimeout(busyT); }
+const say = (t) => { $("msg").textContent = t || ""; if (t) clearBusy(); };
+document.addEventListener("submit", (e) => {
+  const b = e.submitter || e.target.querySelector("button.btn");
+  if (!b || !b.classList.contains("btn")) return;
+  clearBusy(); busyBtn = b; b.classList.add("is-loading"); b.disabled = true; busyT = setTimeout(clearBusy, 8000);
+}, true);
 function el(tag, text, cls) {
   const e = document.createElement(tag);
   e.textContent = text || ""; e.className = cls || "";
@@ -237,9 +248,9 @@ async function start(u) {
   isClient() ? search() : dashboard();
 }
 
-function spin() { document.body.classList.remove("in-chat"); $("view").replaceChildren(el("div", "", "spinner")); }
+function spin() { clearBusy(); document.body.classList.remove("in-chat"); $("view").replaceChildren(el("div", "", "spinner")); }
 function show(tab, ...nodes) {
-  say(""); openThread = null; document.body.classList.remove("in-chat");
+  say(""); clearBusy(); openThread = null; document.body.classList.remove("in-chat");
   [...$("tabs").children].forEach((b, i) => b.classList.toggle("on", i === tab));
   $("view").replaceChildren(...nodes);
 }
@@ -332,7 +343,7 @@ function dayLabel(d) {
 let isAdmin = false, openThread = null;
 const isBiz = (p) => ["Business", "Premium", "Équipe"].includes(p);
 const isPrem = (p) => p === "Premium" || p === "Équipe";
-async function logout() { await sb.auth.signOut(); location.reload(); }
+async function logout() { spin(); await sb.auth.signOut(); location.reload(); }
 function adMedia(x) {
   if (x.video_url) {
     const v = document.createElement("video");
@@ -721,7 +732,7 @@ function search() {
 
 async function openCompany(c) {
   spin();
-  const [pr, fd, rv] = await Promise.all([sb.rpc("get_company_profile", { cid: c.id }), sb.rpc("get_company_ads", { cid: c.id }), sb.from("bf_reviews").select("*").eq("company_id", c.id).order("created_at", { ascending: false })]);
+  const [pr, fd, rv, hb] = await Promise.all([sb.rpc("get_company_profile", { cid: c.id }), sb.rpc("get_company_ads", { cid: c.id }), sb.from("bf_reviews").select("*").eq("company_id", c.id).order("created_at", { ascending: false }), isClient() ? sb.rpc("has_booking", { cid: c.id }) : Promise.resolve({})]);
   const p = (pr.data && pr.data[0]) || {};
   const head = el("div", "", "company-head"), t = el("div");
   t.append(el("h2", c.name), el("p", c.sector || "", "sub"));
@@ -795,7 +806,7 @@ async function openCompany(c) {
     if (!r.error) loadSlots();
   };
   form.hidden = true;
-  nodes.push(form, ...feedNodes, ...revNodes, panel("Donner mon avis", false, rf), myBookings(c));
+  nodes.push(form, ...feedNodes, ...revNodes, panel("Donner mon avis", false, hb.error ? el("p", "Avis indisponibles : " + hb.error.message, "sub") : hb.data === false ? el("p", "Vous pourrez noter cette entreprise après votre premier rendez-vous chez elle.", "sub") : rf), myBookings(c));
   show(0, ...nodes);
 }
 
@@ -931,7 +942,7 @@ async function profile() {
     { const d = el("div", "", "stat"); d.append(el("p", "Forfait"), el("h3", ok ? sub.data.plan : "Aucun")); tiles.append(d); }
     nodes.push(panel("Photo de profil", false, pk.wrap), panel("Présentation de l’entreprise", false, bf), panel("Mes publicités (" + rows.length + ")", true, el("p", limited ? "Ce mois-ci : " + used + "/1 publicité publiée. Elle reste visible 30 jours." : "Publicités illimitées avec votre forfait. Chacune reste visible 30 jours.", "sub"), ...rows, form));
   }
-  nodes.push(button("Se déconnecter", async () => { await sb.auth.signOut(); location.reload(); }, "btn ghost"));
+  nodes.push(button("Se déconnecter", logout, "btn ghost"));
   show(2, ...nodes);
 }
 
