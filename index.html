@@ -194,6 +194,16 @@
   .drawer-panel{position:absolute;top:0;bottom:0;left:0;width:min(88%,380px);display:grid;gap:12px;align-content:start;background:var(--paper);padding:calc(16px + env(safe-area-inset-top,0px)) 16px 24px;overflow:auto;transform:translateX(-100%);transition:transform .25s}
   #drawer.open .drawer-panel{transform:none}
   .drawer-head{display:flex;align-items:center;justify-content:space-between}
+  .rating-line{display:block;color:var(--ink-2);font-size:.8rem;font-weight:600}
+  .quick.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .barcell{display:grid;gap:3px;min-width:70px}.bar{height:8px;border-radius:4px;background:var(--brand)}
+  .chart{padding:12px;border:1px solid var(--line);border-radius:16px;background:var(--surface)}
+  .chart svg{width:100%;height:auto;display:block}
+  .legend{display:flex;gap:16px;justify-content:center;font-size:.75rem;color:var(--ink-2);font-weight:700;margin-top:6px}
+  .legend i{display:inline-block;width:18px;height:3px;margin-right:6px;vertical-align:middle;border-radius:2px}
+  .verdict{padding:14px 16px;border-radius:14px;font-weight:700;background:var(--brand-soft)}
+  .verdict.ok{background:var(--ok-soft);color:var(--ok)}.verdict.warn{background:var(--warn-soft);color:var(--warn)}
+  .bubble span{white-space:pre-wrap}
   .me{justify-self:end;background:var(--brand-soft)}
 </style>
 </head>
@@ -298,9 +308,16 @@ async function start(u) {
     if (openThread && p.new.company_id === openThread[0] && p.new.client_id === openThread[1]) thread(...openThread, true);
     else if (p.new.from_company === isClient()) { unread++; updBadges(); pushNotif("message", ((isClient() ? p.new.company_name : p.new.client_name) || "Contact") + " : " + p.new.body); }
   }).subscribe();
+  let locked0 = false;
   if (company) {
     const home = tab("home", "Accueil", search); home.style.order = -1; $("tabs").append(home);
     listenCalls();
+    sb.channel("rv-" + company.id).on("postgres_changes", { event: "*", schema: "public", table: "bf_reviews", filter: "company_id=eq." + company.id }, async (p) => {
+      const r = await sb.from("bf_reviews").select("stars").eq("company_id", company.id);
+      const txt = ratingLine(r.data || []).textContent;
+      document.querySelectorAll(".rating-line.own").forEach((e) => { e.textContent = txt; });
+      if (p.eventType === "INSERT" && p.new) pushNotif("avis", "Nouvel avis · " + "★".repeat(p.new.stars) + " · " + (p.new.author_name || "Client") + (p.new.comment ? " : " + p.new.comment : ""));
+    }).subscribe();
     let seen0 = 0; try { seen0 = Number(localStorage.getItem("bookflowSeen")) || 0; } catch (e) {}
     if (!seen0) markSeen();
     else {
@@ -317,9 +334,11 @@ async function start(u) {
     }).subscribe();
     const a = await sb.from("bookflow_admins").select("user_id").eq("user_id", u.id).maybeSingle();
     isAdmin = !!a.data;
+    const s0 = await sb.from("subscriptions").select("status,expires_at").eq("company_id", company.id).maybeSingle();
+    locked0 = !isAdmin && !(s0.data && s0.data.status === "active" && (!s0.data.expires_at || new Date(s0.data.expires_at) > new Date()));
     if (a.data) $("tabs").append(tab("shield", "Admin", adminView));
   }
-  isClient() ? search() : dashboard();
+  (isClient() || !locked0) ? search() : dashboard();
 }
 
 function badge(i, n) {
@@ -366,8 +385,8 @@ function renderNotif() {
   ni = Math.min(ni, notifs.length - 1);
   const n = notifs[ni], t = el("div", "", "notif-text"), mi = el("span", "", "mi");
   t.append(el("span", n.text));
-  t.onclick = () => { notifs.splice(ni, 1); ni = 0; renderNotif(); n.kind === "message" ? inbox() : dashboard(); };
-  mi.innerHTML = svg(n.kind === "message" ? "chat" : "calendar", 18);
+  t.onclick = () => { notifs.splice(ni, 1); ni = 0; renderNotif(); n.kind === "message" ? inbox() : n.kind === "avis" ? satisfactionScreen() : dashboard(); };
+  mi.innerHTML = svg(n.kind === "message" ? "chat" : n.kind === "avis" ? "star" : "calendar", 18);
   const go = (d) => () => { ni = (ni + d + notifs.length) % notifs.length; renderNotif(); };
   box.replaceChildren(mi, t, el("small", (ni + 1) + "/" + notifs.length), button("‹", go(-1), "nb-btn"), button("›", go(1), "nb-btn"), button("×", () => { notifs.length = 0; renderNotif(); }, "nb-btn"));
   box.hidden = false;
@@ -385,6 +404,16 @@ function show(tab, ...nodes) {
 }
 
 // À REMPLIR : coordonnées bancaires affichées aux entreprises (laissez vide tant que ce n’est pas prêt)
+// Paiement par carte : à remplir une fois le compte Paddle prêt (jeton « client-side » et un identifiant de prix par forfait)
+const PADDLE = { token: "", sandbox: true, prices: { Starter: "", Business: "", Premium: "", "Équipe": "" } };
+if (PADDLE.token) {
+  const sc = document.createElement("script"); sc.src = "https://cdn.paddle.com/paddle/v2/paddle.js";
+  sc.onload = () => {
+    if (PADDLE.sandbox) window.Paddle.Environment.set("sandbox");
+    window.Paddle.Initialize({ token: PADDLE.token, eventCallback: (e) => { if (e.name === "checkout.completed") setTimeout(() => dashboard(), 4000); } });
+  };
+  document.head.append(sc);
+}
 const BANK = { iban: "MG46 0000 8000 1605 0015 8650 962", bic: "BFAVMGMGXXX" };
 // Liens de paiement par carte du fournisseur (un par forfait). Vides tant que le compte du fournisseur n’est pas prêt.
 const CHECKOUT = { Starter: "", Business: "", Premium: "", "Équipe": "" };
@@ -397,9 +426,9 @@ const SERVICE_PRESETS = {
 const fmtDur = (m) => m >= 1440 && m % 1440 === 0 ? (m / 1440) + (m === 1440 ? " nuit" : " nuits")
   : m >= 60 ? Math.floor(m / 60) + " h" + (m % 60 ? " " + String(m % 60).padStart(2, "0") : "") : m + " min";
 const PLANS = [
-  ["Starter", 9, ["Réservation en ligne par vos clients, 24h/24", "Créneaux libres automatiques selon vos horaires", "Ajout de rendez-vous à la main", "Services et tableau de bord par date", "Photo de profil et 1 publicité par mois"]],
-  ["Business", 19, ["Tout Starter", "Messages avec les clients", "Appels vocaux", "Statistiques et historique", "1 publicité par mois"]],
-  ["Premium", 39, ["Tout Business", "Publicités illimitées", "Mise en avant ⭐ sur l’accueil", "Rapport mensuel détaillé", "Courte vidéo publicitaire (15 Mo)", "Assistance prioritaire"]],
+  ["Starter", 9, ["Réservation en ligne par vos clients, 24h/24", "Créneaux libres automatiques selon vos horaires", "Ajout de rendez-vous à la main", "Services et tableau de bord par date", "Photo de profil et 1 publicité par mois", "Assistant IA : 5 questions par jour"]],
+  ["Business", 19, ["Tout Starter", "Messages avec les clients", "Appels vocaux", "Statistiques et historique", "1 publicité par mois", "Assistant IA : 20 questions par jour"]],
+  ["Premium", 39, ["Tout Business", "Publicités illimitées", "Mise en avant ⭐ sur l’accueil", "Rapport mensuel détaillé", "Courte vidéo publicitaire (15 Mo)", "Assistant IA : 50 questions par jour", "Assistance prioritaire"]],
   ["Équipe", 59, ["Tout Premium", "Plusieurs employés", "Le patron répartit les rendez-vous", "Emplois du temps de l’équipe", "Demander un autre horaire au client"]]];
 let wanted = null;
 function planCards(pick) {
@@ -441,6 +470,8 @@ const ICONS = {
   trash: '<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/>',
   camera: '<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/>',
   video: '<rect x="2" y="5" width="14" height="14" rx="2"/><path d="M16 10l6-3v10l-6-3z"/>',
+  sparkle: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/>',
+  star: '<path d="M12 2l3 6.3 6.9 1-5 4.8 1.2 6.9L12 17.8 5.9 21l1.2-6.9-5-4.8 6.9-1z"/>',
   heart: '<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z"/>',
   menu: '<path d="M4 6h16M4 12h16M4 18h16"/>'};
 ICONS.phoneoff = '<g transform="rotate(135 12 12)">' + ICONS.phone + "</g>";
@@ -518,7 +549,7 @@ function transferScreen(n, v, backFn, label) {
 function payFlow(n, v) {
   const out = () => { wanted = null; dashboard(); };
   const methods = () => {
-    if (!CHECKOUT[n]) return BANK.iban ? transferScreen(n, v, out, "‹ Changer de forfait")
+    if (!CHECKOUT[n] && !(PADDLE.token && PADDLE.prices[n])) return BANK.iban ? transferScreen(n, v, out, "‹ Changer de forfait")
       : show(0, el("h2", "Paiement bientôt disponible"), el("p", "Revenez dans quelques instants.", "sub"), button("← Changer de forfait", out, "link-btn"));
     const card = button("", () => cardStep(), "method big"), t = el("div");
     t.append(el("span", "Carte de crédit ou de débit"), logos());
@@ -536,6 +567,10 @@ function payFlow(n, v) {
     const go = el("button", "Commencer l’abonnement", "btn"); go.type = "button"; go.disabled = true;
     ok.onchange = () => { go.disabled = !ok.checked; };
     go.onclick = () => {
+      if (PADDLE.token && PADDLE.prices[n] && window.Paddle) {
+        window.Paddle.Checkout.open({ items: [{ priceId: PADDLE.prices[n], quantity: 1 }], customData: { company_id: company.id }, customer: { email: user.email } });
+        return;
+      }
       const link = CHECKOUT[n];
       if (!link) return say("Le paiement par carte sera bientôt disponible.");
       location.href = link + (link.includes("?") ? "&" : "?") + "company_id=" + encodeURIComponent(company.id);
@@ -692,6 +727,125 @@ function settings() {
     menuRow("help", "Aide et assistance", "Écrire à l’assistance", mail("Assistance BookFlow")),
     menuRow("trash", "Supprimer mon compte", "Effacé sous 30 jours après votre demande", mail("Suppression de mon compte")),
     menuRow("logout", "Se déconnecter", "", logout));
+}
+function ratingLine(list, own) {
+  const n = list.length, avg = n ? list.reduce((a, r) => a + r.stars, 0) / n : 0;
+  return el("small", n ? "★ " + avg.toFixed(1) + " · " + n + " avis" : "Pas encore d’avis", "rating-line" + (own ? " own" : ""));
+}
+function lineChart(vals, labels, name) {
+  const W = 320, H = 200, L = 34, R = 10, T = 14, B = 28, n = vals.length;
+  const lo = Math.floor(Math.min(...vals)), top = Math.max(lo + 2, Math.ceil(Math.max(...vals) / 2) * 2);
+  const xs = (i) => L + (i * (W - L - R)) / Math.max(1, n - 1), ys = (v) => T + (H - T - B) * (1 - (v - lo) / (top - lo));
+  const mx = (n - 1) / 2, my = vals.reduce((a, b) => a + b, 0) / n;
+  let num = 0, den = 0; vals.forEach((v, i) => { num += (i - mx) * (v - my); den += (i - mx) ** 2; });
+  const k = den ? num / den : 0, c0 = my - k * mx;
+  let g = "";
+  for (let t = 0; t <= 4; t++) {
+    const v = lo + ((top - lo) * t) / 4, y = ys(v);
+    g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y + '" y2="' + y + '" style="stroke:var(--line)"/><text x="' + (L - 6) + '" y="' + (y + 4) + '" font-size="10" text-anchor="end" style="fill:var(--ink-2)">' + Math.round(v) + "</text>";
+  }
+  [0, Math.floor((n - 1) / 2), n - 1].forEach((i) => { g += '<text x="' + xs(i) + '" y="' + (H - 8) + '" font-size="10" text-anchor="middle" style="fill:var(--ink-2)">' + labels[i] + "</text>"; });
+  const pts = vals.map((v, i) => xs(i) + "," + ys(v)).join(" ");
+  const dots = vals.map((v, i) => '<circle cx="' + xs(i) + '" cy="' + ys(v) + '" r="3" fill="#2457E6"/>').join("");
+  const trend = xs(0) + "," + ys(c0) + " " + xs(n - 1) + "," + ys(c0 + k * (n - 1));
+  const box = el("div", "", "chart");
+  box.innerHTML = '<svg viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="Courbe">' + g +
+    '<polyline points="' + pts + '" fill="none" stroke="#2457E6" stroke-width="2"/>' + dots +
+    '<polyline points="' + trend + '" fill="none" stroke="#E5484D" stroke-width="3" stroke-linecap="round"/></svg>' +
+    '<div class="legend"><span><i style="background:#2457E6"></i>' + (name || "J’aime par jour") + '</span><span><i style="background:#E5484D"></i>Tendance</span></div>';
+  return box;
+}
+async function satisfactionScreen() {
+  spin();
+  const r = await sb.from("bf_reviews").select("*").eq("company_id", company.id).order("created_at", { ascending: false });
+  const list = r.data || [], n = list.length, avg = n ? list.reduce((a, x) => a + x.stars, 0) / n : 0;
+  const sat = n ? Math.round(100 * list.filter((x) => x.stars >= 4).length / n) : 0;
+  const tiles = el("div", "", "stats");
+  [["Note moyenne", n ? avg.toFixed(1) + " ★" : "—"], ["Avis reçus", n], ["Satisfaits", n ? sat + " %" : "—"]].forEach(([l, v]) => {
+    const d = el("div", "", "stat"); d.append(el("p", l), el("h3", String(v))); tiles.append(d);
+  });
+  const rows = [5, 4, 3, 2, 1].map((st) => {
+    const k = list.filter((x) => x.stars === st).length, pct = n ? Math.round(100 * k / n) : 0;
+    const cell = el("div", "", "barcell"), bar = el("div", "", "bar"); bar.style.width = Math.max(pct, k ? 4 : 0) + "%";
+    cell.append(bar, el("small", pct + " %"));
+    return ["★".repeat(st), k, cell];
+  });
+  const latest = list.slice(0, 8).map((x) => { const d = el("div", "", "row-item"); d.append(el("strong", "★".repeat(x.stars) + "  " + (x.author_name || "Client")), el("p", x.comment || "")); return d; });
+  show(2, back(profile), el("h2", "Satisfaction client"), el("p", "Ce que vos clients pensent de vous.", "sub"), tiles,
+    table(["Note", "Avis", "Part"], rows, ["Total", n, n ? "100 %" : "—"]),
+    el("h3", "Derniers avis"), ...(latest.length ? latest : [el("p", "Pas encore d’avis.", "sub")]));
+}
+async function likesScreen() {
+  spin();
+  const ads = await sb.from("bf_ads").select("id,body").eq("company_id", company.id);
+  const list = ads.data || [], ids = list.map((a) => a.id);
+  const lk = ids.length ? await sb.from("bf_likes").select("ad_id,created_at").in("ad_id", ids) : { data: [] };
+  const likes = lk.data || [], days = 30, daily = Array(days).fill(0), labels = [];
+  const t0 = new Date(); t0.setHours(0, 0, 0, 0);
+  for (let i = 0; i < days; i++) { const d = new Date(t0); d.setDate(d.getDate() - (days - 1 - i)); labels.push(d.toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" })); }
+  let before = 0, prev30 = 0;
+  likes.forEach((l) => {
+    const d = new Date(l.created_at); d.setHours(0, 0, 0, 0);
+    const i = days - 1 - Math.round((t0 - d) / 864e5);
+    if (i >= 0) daily[i]++; else { before++; if (i >= -days) prev30++; }
+  });
+  const last30 = daily.reduce((a, b) => a + b, 0), cum = []; let run = before;
+  daily.forEach((v) => { run += v; cum.push(run); });
+  const growth = prev30 ? Math.round(100 * (last30 - prev30) / prev30) : null;
+  let text, tone = "";
+  if (!likes.length) text = "Publiez une annonce pour recevoir vos premiers j’aime : la courbe de votre progression apparaîtra ici.";
+  else if (last30 > prev30) { tone = "ok"; text = growth === null ? "Votre entreprise démarre bien : " + last30 + " j’aime ce mois-ci." : "Votre entreprise avance bien : +" + growth + " % de j’aime par rapport aux 30 jours précédents."; }
+  else if (last30 === prev30) text = "Votre activité est stable : " + last30 + " j’aime, comme le mois précédent.";
+  else { tone = "warn"; text = "Les j’aime sont en baisse de " + Math.abs(growth) + " % ce mois-ci. Publiez plus souvent, avec une photo et un bouton d’action."; }
+  const tiles = el("div", "", "stats");
+  [["J’aime au total", likes.length], ["30 derniers jours", last30], [growth !== null ? "Évolution" : "Moyenne par jour", growth !== null ? (growth > 0 ? "+" : "") + growth + " %" : (last30 / days).toFixed(1)]].forEach(([l, v]) => {
+    const d = el("div", "", "stat"); d.append(el("p", l), el("h3", String(v))); tiles.append(d);
+  });
+  const top = list.map((a) => [String(a.body).slice(0, 38) + (String(a.body).length > 38 ? "…" : ""), likes.filter((l) => l.ad_id === a.id).length])
+    .sort((x, y) => y[1] - x[1]).slice(0, 5);
+  show(2, back(profile), el("h2", "Progression de l’entreprise"), el("p", "D’après les j’aime reçus sur vos publications.", "sub"),
+    el("div", text, "verdict " + tone), tiles,
+    likes.length ? lineChart(cum, labels, "Total des j’aime") : el("p", "Pas encore de j’aime.", "sub"),
+    el("h3", "Publications les plus aimées"),
+    top.length ? table(["Publication", "J’aime"], top) : el("p", "Aucune publication.", "sub"));
+}
+let aiChat = [];
+function aiScreen() {
+  const head = el("div", "", "chat-head"), list = el("div", "", "chat");
+  head.append(button("‹", () => dashboard(), "chat-back"), avatar({ name: "IA" }), el("strong", "Assistant IA"));
+  const input = el("input"); input.type = "text"; input.maxLength = 1000; input.placeholder = "Posez votre question";
+  const sendBtn = el("button", "", "send"); sendBtn.type = "submit"; sendBtn.innerHTML = svg("send", 20);
+  const bar = el("form", "", "composer"); bar.append(input, sendBtn);
+  let busy = false;
+  const draw = (typing) => {
+    list.replaceChildren();
+    if (!aiChat.length) {
+      const hi = el("div", "", "bubble"), chips = el("div", "", "slots");
+      hi.append(el("span", "Bonjour ! Je suis l’assistant IA de BookFlow. Je peux écrire une publicité, répondre à un client ou à un avis, proposer des services, ou donner des conseils pour avoir plus de rendez-vous."));
+      ["Écris-moi une publicité", "Comment avoir plus de rendez-vous ?", "Aide-moi à répondre à un avis négatif", "Quels services ajouter ?"].forEach((q) => chips.append(button(q, () => ask(q), "slot")));
+      list.append(hi, chips);
+    }
+    aiChat.forEach((m) => { const b = el("div", "", "bubble" + (m.role === "user" ? " mine" : "")); b.append(el("span", m.content)); list.append(b); });
+    if (typing) { const b = el("div", "", "bubble"); b.append(el("span", "…")); list.append(b); }
+    list.append(el("small", "Réponses générées par une IA : vérifiez avant de les utiliser.", "sub"));
+    window.scrollTo(0, document.body.scrollHeight);
+  };
+  const ask = async (text) => {
+    text = text.trim();
+    if (busy || !text) return;
+    busy = true; aiChat.push({ role: "user", content: text }); input.value = ""; draw(true);
+    const r = await sb.functions.invoke("ai-assistant", { body: { messages: aiChat.slice(-10) } });
+    if (r.data && r.data.reply) aiChat.push({ role: "assistant", content: r.data.reply });
+    else {
+      let msg = "L’assistant n’est pas encore activé. Réessayez plus tard.";
+      try { msg = (await r.error.context.json()).error || msg; } catch (e) {}
+      aiChat.pop(); input.value = text; say(msg);
+    }
+    busy = false; draw(false);
+  };
+  bar.onsubmit = (ev) => { ev.preventDefault(); ask(input.value); };
+  show(2, head, list, bar);
+  document.body.classList.add("in-chat"); draw(false);
 }
 function back(fn) { return button("← Retour", () => fn(), "link-btn"); }
 function picker(text, accept) {
@@ -941,7 +1095,7 @@ async function dashboard() {
     return show(0, el("h2", "Activez votre abonnement"), el("p", "Choisissez un forfait et envoyez votre paiement pour accéder à BookFlow.", "sub"), pSub,
       button("J’ai payé : actualiser", () => dashboard(), "btn ghost"), button("Se déconnecter", logout, "link-btn"));
   }
-  show(0, el("h2", "Tableau de bord"), el("p", company.name + (company.sector ? " · " + company.sector : ""), "sub"), badge, quick, stats, pBk, pNew, ...(isEq ? [pTeam, pSched] : []), pSv, pHours, ...(biz ? [pStats] : []), ...(isPrem(tier) ? [pRep] : []), pSub);
+  show(0, el("h2", "Tableau de bord"), el("p", company.name + (company.sector ? " · " + company.sector : ""), "sub"), badge, quick, menuRow("sparkle", "Assistant IA", "Publicités, réponses aux clients, idées…", aiScreen), stats, pBk, pNew, ...(isEq ? [pTeam, pSched] : []), pSv, pHours, ...(biz ? [pStats] : []), ...(isPrem(tier) ? [pRep] : []), pSub);
 }
 
 function avatar(c, big) {
@@ -969,14 +1123,15 @@ async function openCompany(c, action) {
   const p = (pr.data && pr.data[0]) || {};
   await loadLikes((fd.data || []).map((x) => x.id));
   const head = el("div", "", "profile-hero");
-  head.append(el("div", "", "profile-cover"), avatar({ name: c.name, logo_url: p.logo_url || c.logo_url }, true), el("h2", c.name), el("p", c.sector || "", "sub"));
+  head.append(el("div", "", "profile-cover"), avatar({ name: c.name, logo_url: p.logo_url || c.logo_url }, true), el("h2", c.name), ratingLine(rv.data || []), el("p", c.sector || "", "sub"));
   const bio = el("p", p.bio || "Cette entreprise n’a pas encore ajouté de présentation.", p.bio ? "" : "sub");
   const posts = ((fd.data) || []).map((x) => postCard(x, { name: c.name, logo_url: p.logo_url || c.logo_url, company: c }));
   const feedNodes = [el("h3", "Actualités"), ...(posts.length ? posts : [el("p", "Aucune actualité pour le moment.", "sub")])];
   const revs = rv.data || [], avg = revs.length ? revs.reduce((a, r) => a + r.stars, 0) / revs.length : 0;
   const starStr = (n) => "★".repeat(n) + "☆".repeat(5 - n);
-  const revNodes = [el("h3", "Avis" + (revs.length ? " · ★ " + avg.toFixed(1) + " (" + revs.length + ")" : "")),
-    ...(revs.length ? revs.slice(0, 10).map((r) => { const d = el("div", "", "row-item"); d.append(el("strong", starStr(r.stars) + "  " + (r.author_name || "Client")), el("p", r.comment || "")); return d; }) : [el("p", "Pas encore d’avis.", "sub")])];
+  const revNodes = [panel("Voir les avis" + (revs.length ? " (" + revs.length + ")" : ""), false, ...(revs.length
+    ? revs.slice(0, 10).map((r) => { const d = el("div", "", "row-item"); d.append(el("strong", starStr(r.stars) + "  " + (r.author_name || "Client")), el("p", r.comment || "")); return d; })
+    : [el("p", "Pas encore d’avis.", "sub")]))];
   let pick = 0;
   const starRow = el("div", "", "stars-pick");
   const starBtns = [1, 2, 3, 4, 5].map((n) => button("☆", () => { pick = n; starBtns.forEach((b, i) => { b.textContent = i < n ? "★" : "☆"; }); }, "star"));
@@ -1103,12 +1258,14 @@ async function profile() {
     ? await sb.from("bf_reviews").select("*", { count: "exact", head: true }).eq("user_id", user.id)
     : await sb.from("bf_reviews").select("stars").eq("company_id", company.id);
   const hero = el("div", "", "profile-hero"), tiles = el("div", "", "stats");
-  hero.append(el("div", "", "profile-cover"), avatar(isClient() ? { name } : company, true), el("h2", name), el("p", user.email, "sub"),
+  hero.append(el("div", "", "profile-cover"), avatar(isClient() ? { name } : company, true), el("h2", name), ...(isClient() ? [] : [ratingLine(rv.data || [], true)]), el("p", user.email, "sub"),
     el("span", isClient() ? "Compte client" : "Entreprise" + (company.sector ? " · " + company.sector : ""), "badge"));
   const tile = (l, v) => { const d = el("div", "", "stat"); d.append(el("p", l), el("h3", String(v))); tiles.append(d); };
   if (isClient()) { tile("Avis donnés", rv.count || 0); tile("Membre depuis", new Date(user.created_at).toLocaleDateString("fr-FR", { month: "short", year: "numeric" })); }
   else { const l = rv.data || []; tile("Note moyenne", l.length ? (l.reduce((a, r) => a + r.stars, 0) / l.length).toFixed(1) + " ★" : "—"); tile("Avis reçus", l.length); }
-  const nodes = [hero, tiles, menuRow("gear", "Paramètres", "Profil, mot de passe, thème, sonnerie…", settings)];
+  const quick2 = el("div", "", "quick two");
+  quick2.append(tab("star", "Satisfaction", satisfactionScreen), tab("heart", "J’aime", likesScreen));
+  const nodes = [hero, tiles, ...(isClient() ? [] : [quick2, menuRow("sparkle", "Assistant IA", "Publicités, réponses aux clients, idées…", aiScreen)]), menuRow("gear", "Paramètres", "Profil, mot de passe, thème, sonnerie…", settings)];
   if (company) {
     const pk = picker("Choisir une photo"), file = pk.input;
     file.addEventListener("change", async () => {
@@ -1209,177 +1366,4 @@ function myBookings(c) {
     next.forEach((b) => box.append(el("p", new Date(b.booking_date).toLocaleString("fr-FR") + ", " + (b.description || "")),
       button("Annuler", async () => {
         if (!confirm("Annuler ce rendez-vous ?")) return;
-        const r = await sb.rpc("cancel_my_booking", { p_booking_id: String(b.booking_id) });
-        r.error ? say("Erreur : " + r.error.message) : openCompany(c);
-      }, "link-btn")));
-  });
-  return panel("Mes rendez-vous chez eux", false, box);
-}
-
-async function adminView() {
-  spin();
-  const { data, error } = await sb.from("payment_requests").select("*").eq("status", "pending").order("created_at");
-  if (error) return say("Erreur : " + error.message);
-  show(4, el("h2", "Paiements à valider (" + data.length + ")"), ...data.map((p) => {
-    const d = el("div", "", "row-item");
-    d.append(el("strong", p.plan + ", " + p.amount), el("p", [p.customer_name, p.customer_phone, "Réf. " + p.payment_reference].join(", ")),
-      button("Valider", () => decide(p, "approved"), "btn"), button("Refuser", () => decide(p, "rejected"), "btn ghost"));
-    return d;
-  }));
-}
-async function decide(p, status) {
-  if (!confirm(status === "approved" ? "Valider ce paiement ?" : "Refuser ce paiement ?")) return;
-  if (status === "approved") {
-    const s = await sb.from("subscriptions").upsert({ company_id: p.company_id, plan: p.plan, status: "active", started_at: new Date().toISOString(),
-      expires_at: new Date(Date.now() + 30 * 864e5).toISOString() }, { onConflict: "company_id" });
-    if (s.error) return say("Erreur : " + s.error.message);
-  }
-  const r = await sb.from("payment_requests").update({ status }).eq("id", p.id);
-  r.error ? say("Erreur : " + r.error.message) : adminView();
-}
-
-/* ---------- Appels vocaux ---------- */
-const TURN = ["turn:global.relay.metered.ca:80", "turn:global.relay.metered.ca:80?transport=tcp", "turn:global.relay.metered.ca:443", "turns:global.relay.metered.ca:443?transport=tcp"];
-const ICE = [{ urls: "stun:stun.l.google.com:19302" }].concat(TURN.map((urls) => ({ urls, username: "a046869b26fa86b27ffbf6a4", credential: "5NVIiHvrfmCGcDiz" })));
-let call = null, ringing = null;
-
-const wait = (ch) => new Promise((ok, ko) => {
-  const t = setTimeout(() => ko(new Error("Connexion en direct impossible.")), 8000);
-  ch.subscribe((st, e) => {
-    if (st === "SUBSCRIBED") { clearTimeout(t); ok(ch); }
-    else if (st === "CHANNEL_ERROR" || st === "TIMED_OUT") { clearTimeout(t); ko(e || new Error("Connexion impossible.")); }
-  });
-});
-const ice = (pc) => new Promise((ok) => {
-  if (pc.iceGatheringState === "complete") return ok();
-  const t = setTimeout(ok, 4000);
-  pc.addEventListener("icegatheringstatechange", () => { if (pc.iceGatheringState === "complete") { clearTimeout(t); ok(); } });
-});
-const send = (ch, event, payload) => Promise.resolve(ch.send({ type: "broadcast", event, payload: payload || {} })).catch(() => {});
-const hang = () => roundBtn("phoneoff", "Raccrocher", "red", () => endCall("Appel terminé.", true));
-const muteBtn = () => {
-  const w = roundBtn("mic", "Micro", "", () => {
-    if (!call) return;
-    call.muted = !call.muted; call.stream.getAudioTracks().forEach((t) => { t.enabled = !call.muted; });
-    w.b.classList.toggle("off", call.muted); w.l.textContent = call.muted ? "Micro coupé" : "Micro";
-  });
-  return w;
-};
-function startTimer() {
-  const c = call; if (!c) return;
-  c.t0 = Date.now();
-  c.tick = setInterval(() => {
-    const n = Math.floor((Date.now() - c.t0) / 1000), st = $("callStatus");
-    if (st) st.textContent = "En ligne · " + String(Math.floor(n / 60)).padStart(2, "0") + ":" + String(n % 60).padStart(2, "0");
-  }, 1000);
-}
-function ui(name, status, buttons) {
-  const st = el("p", status, "call-status"), row = el("div", "", "call-actions");
-  st.id = "callStatus"; row.append(...buttons);
-  $("callUI").replaceChildren(avatar({ name }), el("h2", name), st, row); $("callUI").hidden = false;
-}
-let ringTimer = null, actx = null;
-const ringOn = () => { try { return localStorage.getItem("bookflowRing") !== "off"; } catch (e) { return true; } };
-const unlockAudio = () => { try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); actx.resume(); } catch (e) {} };
-["click", "touchstart", "keydown"].forEach((n) => document.addEventListener(n, unlockAudio, { once: true }));
-function beep(f, at, dur) {
-  const o = actx.createOscillator(), g = actx.createGain(), t = actx.currentTime + at;
-  o.frequency.value = f; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.3, t + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  o.connect(g); g.connect(actx.destination); o.start(t); o.stop(t + dur + 0.05);
-}
-function startRing() {
-  stopRing(); if (!ringOn()) return; unlockAudio(); if (!actx) return;
-  const burst = () => { beep(740, 0, 0.35); beep(988, 0.4, 0.35); if (navigator.vibrate) navigator.vibrate([400, 200, 400]); };
-  burst(); ringTimer = setInterval(burst, 1800);
-}
-function stopRing() { clearInterval(ringTimer); ringTimer = null; if (navigator.vibrate) navigator.vibrate(0); }
-function hideCall() { stopRing(); $("callUI").hidden = true; }
-
-async function media(pc) {
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-  stream.getTracks().forEach((t) => pc.addTrack(t, stream));
-  pc.ontrack = (e) => { $("remote").srcObject = e.streams[0]; $("remote").play().catch(() => {}); };
-  return stream;
-}
-function endCall(msg, notify) {
-  const c = call; if (!c) return;
-  call = null; clearTimeout(c.t); clearInterval(c.tick);
-  if (notify) { send(c.ch, "hangup"); if (c.rc && !c.answered) send(c.rc, "ring-cancel", { callId: c.id }); }
-  c.stream.getTracks().forEach((t) => t.stop()); c.pc.close();
-  setTimeout(() => { sb.removeChannel(c.ch); if (c.rc) sb.removeChannel(c.rc); }, 1000);
-  hideCall(); say(msg);
-}
-
-async function callCompany(c) {
-  if (call) return;
-  const id = crypto.randomUUID(), pc = new RTCPeerConnection({ iceServers: ICE });
-  let stream = null;
-  try {
-    stream = await media(pc);
-    await pc.setLocalDescription(await pc.createOffer()); await ice(pc);
-    await sb.realtime.setAuth();
-    const ch = sb.channel("call:" + c.id + ":" + id, { config: { private: true } });
-    call = { id, pc, stream, ch };
-    ch.on("broadcast", { event: "answer" }, (m) => { if (!call) return; clearTimeout(call.t); call.answered = true; pc.setRemoteDescription(m.payload.sdp); ui(c.name, "En ligne", [muteBtn(), hang()]); stopRing(); startTimer(); })
-      .on("broadcast", { event: "declined" }, () => endCall("L’entreprise ne peut pas répondre.", false))
-      .on("broadcast", { event: "busy" }, () => endCall("L’entreprise est déjà en ligne.", false))
-      .on("broadcast", { event: "hangup" }, () => endCall("Appel terminé.", false));
-    await wait(ch);
-    call.rc = sb.channel("ring:" + c.id, { config: { private: true } });
-    await wait(call.rc);
-    const m = user.user_metadata;
-    await send(call.rc, "ring", { callId: id, offer: { type: pc.localDescription.type, sdp: pc.localDescription.sdp }, name: m.full_name || user.email, phone: m.phone || "", email: user.email });
-    ui(c.name, "Ça sonne…", [hang()]);
-    call.t = setTimeout(() => endCall("Personne n’a répondu.", true), 45000);
-  } catch (e) {
-    if (call) endCall("", false); else { if (stream) stream.getTracks().forEach((t) => t.stop()); pc.close(); }
-    say("Appel impossible : autorisez le micro et vérifiez votre connexion.");
-  }
-}
-
-async function listenCalls() {
-  try { await sb.realtime.setAuth(); } catch (e) {}
-  const ring = sb.channel("ring:" + company.id, { config: { private: true } })
-    .on("broadcast", { event: "ring" }, (m) => onRing(m.payload))
-    .on("broadcast", { event: "ring-cancel" }, (m) => {
-      if (ringing && ringing.callId === m.payload.callId) { ringing = null; hideCall(); say("Appel manqué."); }
-    });
-  wait(ring).catch(() => say("Appels indisponibles."));
-}
-async function reply(id, event) {
-  const ch = sb.channel("call:" + company.id + ":" + id, { config: { private: true } });
-  await wait(ch); await send(ch, event); setTimeout(() => sb.removeChannel(ch), 1500);
-}
-function onRing(p) {
-  if (!p || !p.offer) return;
-  if (call || ringing) return reply(p.callId, "busy").catch(() => {});
-  ringing = p; startRing();
-  ui(p.name || "Un client", "Appel entrant…", [
-    roundBtn("phoneoff", "Refuser", "red", () => { ringing = null; hideCall(); reply(p.callId, "declined").catch(() => {}); }),
-    roundBtn("phone", "Répondre", "green", () => answer(p))]);
-}
-async function answer(p) {
-  ringing = null; stopRing();
-  const pc = new RTCPeerConnection({ iceServers: ICE });
-  let stream = null;
-  try {
-    stream = await media(pc);
-    await pc.setRemoteDescription(p.offer);
-    await pc.setLocalDescription(await pc.createAnswer()); await ice(pc);
-    const ch = sb.channel("call:" + company.id + ":" + p.callId, { config: { private: true } })
-      .on("broadcast", { event: "hangup" }, () => endCall("Le client a raccroché.", false));
-    call = { id: p.callId, pc, stream, ch, answered: true };
-    await wait(ch);
-    await send(ch, "answer", { sdp: { type: pc.localDescription.type, sdp: pc.localDescription.sdp } });
-    ui(p.name || "Le client", "En ligne", [muteBtn(), hang()]); startTimer();
-  } catch (e) {
-    if (call) endCall("", false); else { if (stream) stream.getTracks().forEach((t) => t.stop()); pc.close(); }
-    hideCall(); say("Appel impossible : autorisez le micro.");
-    reply(p.callId, "declined").catch(() => {});
-  }
-}
-
-sb.auth.getSession().then(({ data }) => { if (data.session) start(data.session.user); });
-</script>
-</body>
-</html>
+        const r
